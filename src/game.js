@@ -11133,8 +11133,8 @@ THREE.DefaultLoadingManager.onProgress = (url, done, total) => {
 // Accounts are Supabase email/password users (callsign + career stats live in user_metadata);
 // rooms are realtime channels: presence = who is in, broadcast = positions, shots, hits, kills.
 // The anon key is public by design — Supabase protects data with row-level security, and we store none.
-const SB_URL = "",
-  SB_KEY = "";
+const SB_URL = "https://nleidnbngegakqprtqdq.supabase.co",
+  SB_KEY = "sb_publishable_6jB9iCRnYbeVMDchwHxZQQ_XjCqzVOs";
 const MP_KILLS = 20,
   MP_MAX = 8,
   MP_MAPS = [0, 1, 2, 3, 4, 5, 6, 7]; // land maps only — the sea maps need vehicles
@@ -11149,7 +11149,7 @@ const cleanName = (s) =>
 async function getSB() {
   if (SB) return SB;
   if (!SB_URL || !SB_KEY) throw new Error("Multiplayer server is not configured yet.");
-  const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
+  const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm");
   SB = createClient(SB_URL, SB_KEY, { realtime: { params: { eventsPerSecond: 40 } } });
   return SB;
 }
