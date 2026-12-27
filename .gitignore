@@ -1,3 +1,4 @@
 # local desktop launcher (contains a machine-specific path)
 IRON FRONT.desktop
 .vercel
+.env*
