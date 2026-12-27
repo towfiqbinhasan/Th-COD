@@ -1359,7 +1359,7 @@ function makeLevel(scene) {
     towers: {},
     targets: {},
     spawns: [],
-    inst: { win: [], sill: [], door: [], bag: [], tank: [], ac: [] },
+    inst: { win: [], sill: [], door: [], bag: [], tank: [], ac: [], leaf: [], step: [] },
   };
   scene.add(L.solid);
   const dummy = new THREE.Object3D();
@@ -1403,7 +1403,12 @@ function makeLevel(scene) {
   L.building = (x, z, w, d, h, o = {}) => {
     const col = o.col || pick(o.cols || ["#d2b88f", "#c9a97f", "#d9c7a3", "#bfa27b", "#cdb08a"]);
     const m = grime(texMat(o.tex || T.plaster, col, [Math.max(1, w / 5), Math.max(1, h / 5)]));
-    {
+    // a share of intact buildings can be entered
+    const enter = !o.ruin && !o.plain && w >= 6 && d >= 6 && h >= 3 && rnd() < (o.enter ?? 0.45);
+    const hl = enter
+      ? L.house(x, z, w, d, h, grime(texMat(o.tex || T.plaster, col, [0.2, 0.2])), pick([0, 2, 3]), m)
+      : null;
+    if (!enter) {
       const b = mesh(
         geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
         m,
@@ -1417,11 +1422,17 @@ function makeLevel(scene) {
     // trims: base plinth, a cornice under the parapet and a thin band at every floor line
     const trim = (MAT.trim ||= texMat(T.wall, "#a89b84", [3, 0.4]));
     const band = (y, hh, grow) => {
-      const b = mesh(geo("unit"), trim, x, y, z);
+      const b = mesh(
+        geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+        trim,
+        x,
+        y,
+        z,
+      );
       b.scale.set(w + grow, hh, d + grow);
       L.solidAdd(b, false);
     };
-    band(0.3, 0.6, 0.14);
+    if (!enter) band(0.3, 0.6, 0.14);
     band(h - 0.12, 0.24, 0.36);
     for (let f = 1; f < Math.floor(h / 3.1); f++) band(f * 3.1 + 0.05, 0.1, 0.16);
     // parapet
@@ -1434,7 +1445,13 @@ function makeLevel(scene) {
       [w / 2 - pt / 2, 0, pt, d],
       [-w / 2 + pt / 2, 0, pt, d],
     ]) {
-      const p = mesh(geo("unit"), pm, x + px, h + ph / 2, z + pz);
+      const p = mesh(
+        geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+        pm,
+        x + px,
+        h + ph / 2,
+        z + pz,
+      );
       p.scale.set(sw, ph, sd);
       L.solidAdd(p, false);
     }
@@ -1443,7 +1460,7 @@ function makeLevel(scene) {
         const bw = R(1, w * 0.4),
           bh = R(0.5, 2.5);
         const p = mesh(
-          geo("unit"),
+          geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
           m,
           x + R(-w / 2 + bw / 2, w / 2 - bw / 2),
           h + bh / 2,
@@ -1491,6 +1508,11 @@ function makeLevel(scene) {
         const px = x + fx + u * cs,
           pz = z + fz - u * sn;
         for (let f = 0; f < floors; f++) {
+          if (f === 0 && hl) {
+            // ground floor of an enterable house: real openings, so only the sill is added
+            if (!hl[fi][i].door) pushInst(L.inst.sill, px, 1.0, pz, ry);
+            continue;
+          }
           if (f === 0 && fi === doorFace && i === doorI) {
             pushInst(L.inst.door, px, 1.1, pz, ry);
             continue;
@@ -1920,11 +1942,23 @@ function makeLevel(scene) {
       [-2.5, 0, 0.2, 4],
       [2.5, 0, 0.2, 4],
     ]) {
-      const me = mesh(geo("unit"), m, x + px, 1.4, z + pz);
+      const me = mesh(
+        geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+        m,
+        x + px,
+        1.4,
+        z + pz,
+      );
       me.scale.set(w, 2.8, d);
       L.solidAdd(me);
     }
-    const roof = mesh(geo("unit"), m, x, 2.85, z);
+    const roof = mesh(
+      geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+      m,
+      x,
+      2.85,
+      z,
+    );
     roof.scale.set(5.4, 0.1, 4.4);
     L.solidAdd(roof, false);
   };
@@ -1989,7 +2023,13 @@ function makeLevel(scene) {
       0,
     );
     g.add(blink);
-    const box = mesh(geo("unit"), mat("#4a4f45", 0.6, 0.4), 0, 0.7, 1.3);
+    const box = mesh(
+      geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+      mat("#4a4f45", 0.6, 0.4),
+      0,
+      0.7,
+      1.3,
+    );
     box.scale.set(0.8, 1.4, 0.4);
     g.add(box);
     L.deco(g);
@@ -2072,7 +2112,13 @@ function makeLevel(scene) {
     g.position.set(x, 0, z);
     const body = mat("#5b5a52", 0.5, 0.7),
       hot = new THREE.MeshStandardMaterial({ color: "#331100", emissive: "#ff5a10", emissiveIntensity: 2.5 });
-    const b = mesh(geo("unit"), body, 0, 1.4, 0);
+    const b = mesh(
+      geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+      body,
+      0,
+      1.4,
+      0,
+    );
     b.scale.set(3.2, 2.8, 4);
     g.add(b);
     g.add(
@@ -2084,7 +2130,13 @@ function makeLevel(scene) {
         0,
       ),
     );
-    const glow = mesh(geo("unit"), hot, 0, 1.1, 2.02);
+    const glow = mesh(
+      geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+      hot,
+      0,
+      1.1,
+      2.02,
+    );
     glow.scale.set(2, 0.6, 0.05);
     g.add(glow);
     L.solidAdd(g);
@@ -2622,7 +2674,13 @@ function makeLevel(scene) {
       a.translateZ(-0.35);
       L.solidAdd(a);
       // upper storey with windows and a cornice
-      const up = mesh(geo("unit"), (MAT.court2 ||= texMat(T.plaster, "#d8c6a2", [4, 1])), 0, 0, 0);
+      const up = mesh(
+        geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+        (MAT.court2 ||= texMat(T.plaster, "#d8c6a2", [4, 1])),
+        0,
+        0,
+        0,
+      );
       up.position.copy(a.position).setY(hgt + 1.6);
       up.rotation.y = ry;
       up.scale.set(size, 3.2, 0.9);
@@ -2922,7 +2980,13 @@ function makeLevel(scene) {
         );
       beam(L.inst.steel, new V3(x - fw / 2, y0, z - fw / 2), new V3(x + fw / 2, y1, z - fw / 2), 0.15);
       beam(L.inst.steel, new V3(x + fw / 2, y0, z + fw / 2), new V3(x - fw / 2, y1, z + fw / 2), 0.15);
-      const deck = mesh(geo("unit"), (MAT.grate ||= texMat(T.metal, "#4a4a46", [3, 3], 0.6)), x, y1, z);
+      const deck = mesh(
+        geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+        (MAT.grate ||= texMat(T.metal, "#4a4a46", [3, 3], 0.6)),
+        x,
+        y1,
+        z,
+      );
       deck.scale.set(fw + 0.6, 0.15, fw + 0.6);
       L.solidAdd(deck, false);
     }
@@ -2976,7 +3040,13 @@ function makeLevel(scene) {
     const side = _up.clone().cross(_v.copy(c1).sub(c0)).normalize().multiplyScalar(0.8);
     beam(L.inst.steel, c0.clone().add(side), c1.clone().add(side), 0.3);
     beam(L.inst.steel, c0.clone().sub(side), c1.clone().sub(side), 0.3);
-    const belt = mesh(geo("unit"), mat("#1d1c1b", 0.95), 0, 0, 0);
+    const belt = mesh(
+      geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+      mat("#1d1c1b", 0.95),
+      0,
+      0,
+      0,
+    );
     belt.position.copy(c0).add(c1).multiplyScalar(0.5);
     belt.lookAt(c1); // local +Z runs up the slope, X stays level
     belt.scale.set(1.4, 0.15, c0.distanceTo(c1));
@@ -3016,6 +3086,283 @@ function makeLevel(scene) {
         size * 0.35,
       );
     });
+  };
+  // ===================== ENTERABLE HOUSES =====================
+  // Ground floor is hollow: extruded wall panels with a door notch and window holes, a furnished room,
+  // and (single-storey houses) a staircase up to the roof through a stairwell gap.
+  L.houses = [];
+  const WT = 0.25; // wall thickness
+  const wallPanel = (len, hgt, door, wins) =>
+    geo(
+      `wp${len.toFixed(2)}_${hgt.toFixed(2)}_${door == null ? "x" : door.toFixed(2)}_${wins.map((u) => u.toFixed(2)).join(",")}`,
+      () => {
+        const sh = new THREE.Shape();
+        sh.moveTo(-len / 2, 0);
+        if (door != null) {
+          sh.lineTo(door - 0.6, 0);
+          sh.lineTo(door - 0.6, 2.3);
+          sh.lineTo(door + 0.6, 2.3);
+          sh.lineTo(door + 0.6, 0);
+        }
+        sh.lineTo(len / 2, 0);
+        sh.lineTo(len / 2, hgt);
+        sh.lineTo(-len / 2, hgt);
+        sh.closePath();
+        for (const u of wins) {
+          const hole = new THREE.Path();
+          hole.moveTo(u - 0.5, 1.05);
+          hole.lineTo(u + 0.5, 1.05);
+          hole.lineTo(u + 0.5, 2.35);
+          hole.lineTo(u - 0.5, 2.35);
+          hole.closePath();
+          sh.holes.push(hole);
+        }
+        const q = new THREE.ExtrudeGeometry(sh, { depth: WT, bevelEnabled: false });
+        q.translate(0, 0, -WT / 2);
+        return q;
+      },
+    );
+  const box3 = (x0, y0, z0, x1, y1, z1) =>
+    L.colliders.push(
+      new THREE.Box3(
+        new V3(Math.min(x0, x1), y0, Math.min(z0, z1)),
+        new V3(Math.max(x0, x1), y1, Math.max(z0, z1)),
+      ),
+    );
+  const rugMat = () =>
+    (MAT.rug ||= new THREE.MeshStandardMaterial({
+      roughness: 1,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      map: canvasTex(128, (c, s) => {
+        c.fillStyle = "#7a2a22";
+        c.fillRect(0, 0, s, s);
+        c.strokeStyle = "#d9b77a";
+        c.lineWidth = 6;
+        c.strokeRect(8, 8, s - 16, s - 16);
+        c.strokeStyle = "#2a3a5a";
+        c.lineWidth = 4;
+        c.strokeRect(20, 20, s - 40, s - 40);
+        c.fillStyle = "#d9b77a";
+        for (let i = 0; i < 4; i++) {
+          c.beginPath();
+          c.moveTo(s / 2, 30 + i * 18);
+          c.lineTo(s / 2 + 18, 46 + i * 18);
+          c.lineTo(s / 2, 62 + i * 18);
+          c.lineTo(s / 2 - 18, 46 + i * 18);
+          c.fill();
+        }
+      }),
+    }));
+  // returns { faces:[{u, door}] per face } so the window instancer can skip the openings
+  L.house = (x, z, w, d, h, wallMat, doorFace, boxMat) => {
+    const gh = h <= 4.3 ? h : 3.2,
+      single = gh === h,
+      hx = w / 2,
+      hz = d / 2;
+    const faces = [
+      [0, hz - WT / 2, 0, w, w],
+      [0, -hz + WT / 2, Math.PI, w, w],
+      [hx - WT / 2, 0, Math.PI / 2, d, d - 2 * WT],
+      [-hx + WT / 2, 0, -Math.PI / 2, d, d - 2 * WT],
+    ];
+    const layout = faces.map(([, , , len], fi) => {
+      const n = Math.max(1, Math.floor((len - 1) / 3.2)),
+        doorI = Math.floor(n / 2),
+        list = [];
+      for (let i = 0; i < n; i++)
+        list.push({ u: -len / 2 + ((i + 0.5) * len) / n, door: fi === doorFace && i === doorI });
+      return list;
+    });
+    faces.forEach(([fx, fz, ry, len, plen], fi) => {
+      const door = layout[fi].find((o) => o.door),
+        wins = layout[fi].filter((o) => !o.door && Math.abs(o.u) + 0.6 < plen / 2).map((o) => o.u);
+      const me = mesh(wallPanel(plen, gh, door ? door.u : null, wins), wallMat, x + fx, 0, z + fz, ry);
+      L.solidAdd(me, false);
+      // colliders: one slab per wall, split around the door
+      const cs = Math.cos(ry),
+        sn = Math.sin(ry),
+        seg = (u0, u1) => {
+          const ax = x + fx + u0 * cs,
+            az = z + fz - u0 * sn,
+            bx = x + fx + u1 * cs,
+            bz = z + fz - u1 * sn,
+            ox = Math.abs(sn) * (WT / 2),
+            oz = Math.abs(cs) * (WT / 2);
+          box3(
+            Math.min(ax, bx) - ox,
+            0,
+            Math.min(az, bz) - oz,
+            Math.max(ax, bx) + ox,
+            gh,
+            Math.max(az, bz) + oz,
+          );
+        };
+      if (door) {
+        seg(-plen / 2, door.u - 0.6);
+        seg(door.u + 0.6, plen / 2);
+        // half-open wooden door leaf, hinged on the inside face and swung into the room
+        pushInst(
+          L.inst.leaf,
+          x + fx + (door.u + 0.6) * cs - (sn * WT) / 2,
+          1.1,
+          z + fz - (door.u + 0.6) * sn - (cs * WT) / 2,
+          ry - 1.25,
+        );
+      } else seg(-plen / 2, plen / 2);
+    });
+    // upper storeys stay solid above the ground-floor ceiling
+    if (!single) {
+      const up = mesh(
+        geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+        boxMat,
+        x,
+        gh + (h - gh) / 2,
+        z,
+      );
+      up.scale.set(w, h - gh, d);
+      L.solidAdd(up);
+    }
+    // floor
+    const fl = mesh(
+      geo("hfloor", () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)),
+      (MAT.hfloor ||= texMat(T.concrete, "#b9a88c", [2, 2])),
+      x,
+      0.03,
+      z,
+    );
+    fl.scale.set(w - 2 * WT, 1, d - 2 * WT);
+    L.deco(fl);
+    // ---- staircase along the back wall (single storey only) ----
+    const nSteps = Math.ceil(h / 0.3),
+      run = 0.32,
+      sLen = nSteps * run,
+      x0 = x - hx + WT + 0.05,
+      sz0 = z - hz + WT,
+      sz1 = sz0 + 1.05,
+      stairs = single && w - 2 * WT >= sLen + 1.2 && d >= 6;
+    if (stairs) {
+      const rise = h / nSteps;
+      for (let i = 1; i <= nSteps; i++) {
+        const a = x0 + (i - 1) * run,
+          top = i * rise;
+        pushInst(L.inst.step, a + run / 2, top / 2, (sz0 + sz1) / 2, 0, run, top, sz1 - sz0);
+        box3(a, 0, sz0, a + run, top, sz1);
+      }
+    }
+    // ---- roof slab (with a stairwell gap over the stairs) ----
+    if (single) {
+      const slab = (ax, az, bx, bz) => {
+        if (bx - ax < 0.05 || bz - az < 0.05) return;
+        const s = mesh(
+          geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+          (MAT.roofSlab ||= texMat(T.concrete, "#9d968a", [2, 2])),
+          (ax + bx) / 2,
+          h - 0.1,
+          (az + bz) / 2,
+        );
+        s.scale.set(bx - ax, 0.2, bz - az);
+        L.solidAdd(s);
+      };
+      if (stairs) {
+        slab(x - hx, sz1 + 0.05, x + hx, z + hz);
+        slab(x0 + sLen + 0.5, z - hz, x + hx, sz1 + 0.05);
+      } else slab(x - hx, z - hz, x + hx, z + hz);
+    }
+    // ---- furniture, kept to the front of the room so the stairs and door stay clear ----
+    const fz0 = sz1 + 0.4, // front area starts here
+      side = doorFace === 3 ? 1 : -1, // wall without the door (left or right)
+      wallX = x + side * (hx - WT),
+      wood = (MAT.furnWood ||= new THREE.MeshStandardMaterial({
+        map: T.wood,
+        color: "#8a6a48",
+        roughness: 0.7,
+      })),
+      fabric = cloth(pick(["#6a4a3a", "#3f4f5f", "#5f5a3a", "#7a6a5a"]));
+    const piece = (w_, h_, d_, px, py, pz, m, collide = false) => {
+      const me = mesh(
+        geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+        m,
+        px,
+        py,
+        pz,
+      );
+      me.scale.set(w_, h_, d_);
+      L.solidAdd(me, collide);
+      return me;
+    };
+    // table + chairs in the middle (the intel file goes on this table)
+    const tx = x + R(-0.4, 0.4) - side * 0.6,
+      tz = Math.max(fz0 + 0.9, z + R(-0.3, 0.6));
+    piece(1.2, 0.05, 0.7, tx, 0.76, tz, wood);
+    for (const [lx, lz] of [
+      [-0.55, -0.3],
+      [0.55, -0.3],
+      [-0.55, 0.3],
+      [0.55, 0.3],
+    ])
+      piece(0.05, 0.74, 0.05, tx + lx, 0.37, tz + lz, wood);
+    box3(tx - 0.6, 0, tz - 0.35, tx + 0.6, 0.8, tz + 0.35);
+    for (const cz of [-0.65, 0.65]) {
+      piece(0.42, 0.05, 0.42, tx, 0.46, tz + cz, wood);
+      piece(0.42, 0.5, 0.05, tx, 0.72, tz + cz * 1.3, wood);
+      for (const lx of [-0.18, 0.18]) piece(0.04, 0.44, 0.04, tx + lx, 0.22, tz + cz, wood);
+    }
+    const rug = new THREE.Mesh(
+      geo("rugG", () => new THREE.PlaneGeometry(2.2, 1.6).rotateX(-Math.PI / 2)),
+      rugMat(),
+    );
+    rug.position.set(tx, 0.04, tz);
+    L.deco(rug);
+    // sofa or bed against the side wall
+    const bz = Math.min(z + hz - WT - 1.1, Math.max(fz0 + 1.1, z + 0.4)),
+      bx = wallX - side * 0.5;
+    if (rnd() < 0.5) {
+      piece(0.9, 0.35, 2.0, bx, 0.18, bz, wood, true);
+      piece(0.86, 0.18, 1.94, bx, 0.44, bz, cloth("#d8d2c4"));
+      piece(0.6, 0.12, 0.35, bx, 0.58, bz - 0.75, cloth("#efe9dc"));
+      piece(0.88, 0.06, 1.2, bx, 0.55, bz + 0.3, fabric); // blanket
+    } else {
+      piece(0.85, 0.42, 1.9, bx, 0.21, bz, fabric, true);
+      piece(0.25, 0.5, 1.9, wallX - side * 0.12, 0.6, bz, fabric);
+      for (const e of [-0.95, 0.95]) piece(0.85, 0.3, 0.18, bx, 0.55, bz + e, fabric);
+    }
+    // cabinet with clutter on the opposite side, if the door is not there
+    if (doorFace !== (side === 1 ? 3 : 2)) {
+      const cx = x - side * (hx - WT - 0.25),
+        cz = Math.min(z + hz - WT - 0.8, fz0 + 0.8);
+      piece(0.45, 1.8, 1.2, cx, 0.9, cz, wood, true);
+      for (let i = 0; i < 3; i++)
+        piece(
+          0.3,
+          0.18,
+          R(0.2, 0.35),
+          cx,
+          1.85 + i * 0.001,
+          cz + R(-0.4, 0.4),
+          mat(pick(["#7a3b2a", "#2f5a6b", "#c9b38a"]), 0.8),
+        );
+    }
+    // a bare bulb hanging from the ceiling
+    const bulb = mesh(
+      geo("bulb", () => new THREE.SphereGeometry(0.06, 10, 8)),
+      lampMat("#ffe2a8", 2.2),
+      x,
+      gh - 0.55,
+      z + 0.4,
+    );
+    L.deco(bulb);
+    L.deco(
+      new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new V3(x, gh - 0.2, z + 0.4),
+          new V3(x, gh - 0.5, z + 0.4),
+        ]),
+        (MAT.wire ||= new THREE.LineBasicMaterial({ color: 0x111111 })),
+      ),
+    );
+    L.houses.push({ x, z, w, d, h, stairs, sx0: x0, sz: sz0, table: new V3(tx, 0.82, tz) });
+    return layout;
   };
   L.bannerOn = (n) => {
     const tall = (L.blds || []).filter((b) => b[4] >= 5 && b[2] > 4);
@@ -3142,9 +3489,33 @@ function makeLevel(scene) {
       mat("#4b4238", 0.9),
       L.inst.pole,
     );
-    inst(geo("unit"), mat("#4d4842", 0.55, 0.75), L.inst.steel);
-    inst(geo("unit"), mat("#b8322a", 0.6, 0.3), L.inst.red, false);
-    inst(geo("unit"), mat("#e6e2da", 0.6, 0.3), L.inst.white, false);
+    inst(
+      geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+      mat("#4d4842", 0.55, 0.75),
+      L.inst.steel,
+    );
+    inst(
+      geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+      mat("#b8322a", 0.6, 0.3),
+      L.inst.red,
+      false,
+    );
+    inst(
+      geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+      mat("#e6e2da", 0.6, 0.3),
+      L.inst.white,
+      false,
+    );
+    inst(
+      geo("leafG", () => new THREE.BoxGeometry(1.15, 2.2, 0.06).translate(-0.575, 0, 0)),
+      doorMat,
+      L.inst.leaf,
+    );
+    inst(
+      geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+      (MAT.stepM ||= texMat(T.concrete, "#a59f94", [1, 1])),
+      L.inst.step,
+    );
   };
   return L;
 }
@@ -6810,6 +7181,173 @@ function updateGrenades(dt) {
   }
 }
 
+// ---------------- INTEL FILES ----------------
+// One hidden document per mission, usually on a table inside an enterable house.
+// Together they tell the story behind the story; all eight unlock a secret file in the epilogue.
+const INTEL = [
+  {
+    title: "COURIER'S NOTE",
+    from: "Found in Al-Rahim · handwritten, unsigned",
+    text: [
+      "The engineer arrives Thursday. Keep her blindfolded until the compound — she must not see the road.",
+      "The foreigner pays in gold, not dinars. He asked twice whether Ironclad has a new commander. I told him nothing. He already knew.",
+      "Burn this.",
+    ],
+  },
+  {
+    title: "VARGA'S NOTEBOOK",
+    from: "Found in Qasr · torn pages, pencil",
+    text: [
+      "Day 2. They want my phased-array work. They call it Ember, as if a name makes it smaller.",
+      "Day 3. A man checks my calculations every night. Polite. Coalition accent. He knew the frequency our jets use for approach — that is not public.",
+      "If anyone finds this: the towers share one cooling plant. Kill the plant and the whole ridge goes dark.",
+    ],
+  },
+  {
+    title: "BLACK MERIDIAN INVOICE",
+    from: "Found on Hadar Ridge · printed, stamped PAID",
+    text: [
+      "Client: Kharzan Reconstruction Fund — account ending 7731.",
+      "Services: site security, Hadar Ridge (40 contractors, 90 days). Hazard rate applied.",
+      "Approved by: D. Voss. Countersigned: M.B.",
+      'Note in the margin: "Reconstruction money paying for the war. Clean."',
+    ],
+  },
+  {
+    title: "A LETTER TO MIRA",
+    from: "Found in Old Town · in Kestrel's flight bag",
+    text: [
+      "Mira, my little bird — if Mummy is reading this to you, Daddy is flying late again.",
+      "The city is very loud tonight, but I can see the river from up here, and it looks like the one in your drawing.",
+      "Keep my wings safe for me. When this is over I will teach you to fly a real one. That is a promise.",
+    ],
+  },
+  {
+    title: "LOGISTICS MEMO 4471",
+    from: "Found at the Route 9 checkpoint · coalition letterhead",
+    text: [
+      "Priority movement, no inspection: 18 crates, 'agricultural pumps', Route 9 to Port Sahel.",
+      "Escort: local militia (paid). Coalition patrols to be re-tasked north for the window 0200–0600.",
+      "Authorised: Maj. M. Brandt, Liaison Office.",
+      "The same initials as the Black Meridian invoice. Noor will want to see this.",
+    ],
+  },
+  {
+    title: "AL-MANSUR SHIP'S LOG",
+    from: "Found at Port Sahel · ship's office",
+    text: [
+      "Cargo received: 18 crates from the Route 9 convoy. Manifest says pumps. Crew says they hum when the sun is on them.",
+      "Contact ashore: a woman they call Silk. She pays the crew double to forget her face.",
+      "Destination after unloading: inland, 'the Forge'. Buyer: Rasul. Broker: Silk. Insurance: Brandt.",
+    ],
+  },
+  {
+    title: "BRANDT'S DECRYPTED MESSAGE",
+    from: "Found at the Forge · recovered from a burned laptop",
+    text: [
+      "To Silk. Summit security plans delivered. Rockets launch during the opening speech.",
+      "When the coalition retaliates, Rasul takes the blame and I lead the response. A hero for the cameras, a promotion for me, contracts for Meridian.",
+      "Rasul thinks we are partners. Let him.",
+    ],
+  },
+  {
+    title: "THE JACKAL'S JOURNAL",
+    from: "Found in Qal'at Sabr · the commander's quarters",
+    text: [
+      "I was a colonel. I believed in a country with borders and laws. Then the ceasefire died and nobody came.",
+      "Brandt came. He brought money, guns, and a promise that the north would be mine. I see now he was selling me the way he sold everything else.",
+      "If I fall at dawn, let them remember that the war was bought, not born.",
+    ],
+  },
+];
+const SECRET_FILE =
+  "CLASSIFIED — ADDENDUM. Six weeks after the accord, Captain Noor received an anonymous bank statement. Account 7731 of the Kharzan Reconstruction Fund was still active. Since Brandt's arrest it had paid out four times — to a shipping company in a country with no coalition troops and no war yet. Noor put the statement in a folder marked IRONCLAD and locked it in her desk.";
+const intelFound = () => {
+  try {
+    return JSON.parse(localStorage.getItem("if_intel")) || {};
+  } catch {
+    return {};
+  }
+};
+function collectIntel(idx) {
+  const f = intelFound();
+  f[idx] = true;
+  try {
+    localStorage.setItem("if_intel", JSON.stringify(f));
+  } catch {}
+  G.intelGot = true;
+  const doc = INTEL[idx],
+    el = $("doc");
+  el.innerHTML = `<small>INTEL RECOVERED · ${Object.keys(f).length}/${INTEL.length}</small><b>${doc.title}</b><i>${doc.from}</i>${doc.text.map((t) => `<p>${t}</p>`).join("")}`;
+  el.classList.remove("hidden");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.add("hidden"), 14000);
+  SND.beep();
+  G.score += 250;
+  feed("Sgt. Karim <em>⟶</em> intel recovered");
+}
+// a glowing folder on a table inside one of the houses (or somewhere quiet if the map has none)
+function placeIntel(L, idx) {
+  let p;
+  if (L.houses.length) {
+    const h = L.houses[Math.floor(rnd() * L.houses.length)];
+    p = h.table.clone();
+  } else {
+    const f = L.free(0, 0, 30, 1.5);
+    L.crate(f.x, f.z, 1);
+    p = new V3(f.x, 1.06, f.z);
+  }
+  L.intelPos = p;
+  const g = new THREE.Group();
+  g.position.copy(p);
+  const folder = new THREE.Mesh(
+    geo("folder", () => new THREE.BoxGeometry(0.32, 0.03, 0.24)),
+    mat("#b8903a", 0.8),
+  );
+  const paper = new THREE.Mesh(
+    geo("paper", () => new THREE.BoxGeometry(0.28, 0.01, 0.2)),
+    mat("#eee6d2", 0.9),
+  );
+  paper.position.y = 0.02;
+  paper.rotation.y = 0.15;
+  const glow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: T.flash,
+      color: 0xffd27a,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      opacity: 0.5,
+    }),
+  );
+  glow.scale.setScalar(0.7);
+  glow.position.y = 0.1;
+  g.add(folder, paper, glow);
+  L.scene.add(g);
+  const got = !!intelFound()[idx];
+  if (got) glow.visible = false; // already in the archive: still there, no longer highlighted
+  L.updaters.push(() => {
+    if (!g.parent || G.state !== "playing") return;
+    glow.material.opacity = 0.35 + 0.25 * Math.sin(performance.now() / 300);
+    if (P.pos.distanceTo(_v.set(p.x, P.pos.y, p.z)) < 1.4 && Math.abs(P.pos.y + 0.8 - p.y) < 1.5) {
+      g.parent.remove(g);
+      collectIntel(idx);
+    }
+  });
+}
+function renderIntelArchive() {
+  const f = intelFound();
+  $("igrid").innerHTML =
+    INTEL.map((d, i) =>
+      f[i]
+        ? `<div class="dcard" data-i="${i}" style="--c:#d9b45a"><b>0${i + 1} · ${d.title}</b><small>${d.from}</small><div class="more">${d.text.map((t) => `<p>${t}</p>`).join("")}</div></div>`
+        : `<div class="dcard locked" style="--c:#555"><b>0${i + 1} · ???</b><small>Not recovered — search the houses in ${MISSIONS[i].name}</small></div>`,
+    ).join("") +
+    (Object.keys(f).length === INTEL.length
+      ? `<div class="dcard on" style="--c:#c0392b"><b>SECRET FILE</b><div class="more"><p>${SECRET_FILE}</p></div></div>`
+      : "");
+  $("icount").textContent = `${Object.keys(f).length} / ${INTEL.length} RECOVERED`;
+}
+
 // ---------------- VEHICLES ----------------
 const VDEF = {
   jeep: {
@@ -8407,6 +8945,10 @@ function loadMission(idx, forMenu = false) {
     terr.receiveShadow = true;
     scene.add(terr);
   }
+  const L = makeLevel(scene);
+  M.build(L);
+  L.finish();
+  if (!forMenu) placeIntel(L, idx);
   if (M.ground !== "concrete") {
     const n = QUALITY[quality].grass,
       im = new THREE.InstancedMesh(
@@ -8424,8 +8966,11 @@ function loadMission(idx, forMenu = false) {
         n,
       );
     const d = new THREE.Object3D();
+    const blocked = (px, pz) =>
+      L.houses.some((h) => Math.abs(px - h.x) < h.w / 2 + 0.3 && Math.abs(pz - h.z) < h.d / 2 + 0.3);
     for (let i = 0; i < n; i++) {
       d.position.set(R(-140, 140), 0, R(-140, 140));
+      if (blocked(d.position.x, d.position.z)) d.position.y = -5; // hide tufts that landed indoors
       d.rotation.set(0, R(0, 6), 0);
       d.scale.setScalar(R(0.6, 1.6));
       d.updateMatrix();
@@ -8433,9 +8978,7 @@ function loadMission(idx, forMenu = false) {
     }
     scene.add(im);
   }
-  const L = makeLevel(scene);
-  M.build(L);
-  L.finish();
+
   if (M.time === "night") {
     const n = 2500,
       rg = new THREE.BufferGeometry(),
@@ -8536,10 +9079,13 @@ function loadMission(idx, forMenu = false) {
     targets: L.targets,
     alarm: false,
     streak: 0,
+    intelGot: false,
     droneT: 0,
     convoyGo: false,
     failReason: null,
     updaters: L.updaters.splice(0),
+    houses: L.houses,
+    intelPos: L.intelPos,
     sun,
     sunDir,
     groundMesh: gm,
@@ -8634,7 +9180,8 @@ function loadMission(idx, forMenu = false) {
 
 // ---------------- FLOW ----------------
 const show = (id) => {
-  for (const o of ["menu", "brief", "pause", "end", "dossier"]) $(o).classList.toggle("hidden", o !== id);
+  for (const o of ["menu", "brief", "pause", "end", "dossier", "intelArch"])
+    $(o).classList.toggle("hidden", o !== id);
   $("hud").classList.toggle("hidden", id !== null);
 };
 function openBrief(i) {
@@ -8751,8 +9298,10 @@ function endMission(win) {
       const acc = G.shots ? Math.round((G.hits / G.shots) * 100) : 0,
         t = Math.floor(G.time);
       const last = G.missionIdx >= MISSIONS.length - 1;
+      const allIntel = Object.keys(intelFound()).length === INTEL.length;
       $("eStory").innerHTML = win
-        ? `<p class="story">${G.mission.outro}</p>${last ? `<p class="story">${EPILOGUE}</p>` : ""}`
+        ? `<p class="story">${G.mission.outro}</p>${last ? `<p class="story">${EPILOGUE}</p>` : ""}` +
+          (last && allIntel ? `<p class="story secret">${SECRET_FILE}</p>` : "")
         : G.failReason
           ? `<p class="story">${G.failReason}</p>`
           : '<p class="story">"Karim is down! I repeat — Karim is down!" — Capt. Noor, Overlord</p>';
@@ -8769,6 +9318,7 @@ function endMission(win) {
         ["KILLS", G.kills],
         ["HEADSHOTS", G.heads],
         ["ACCURACY", acc + "%"],
+        ["INTEL", G.intelGot || intelFound()[G.missionIdx] ? "FOUND" : "MISSED"],
         ["SCORE", G.score],
         ...(G.mission.alarm ? [["STEALTH", ghost ? "GHOST +1500" : "DETECTED"]] : []),
       ]
@@ -8963,6 +9513,15 @@ $("dgrid").onclick = (e) => {
 };
 $("openDossier").onclick = () => show("dossier");
 $("dBack").onclick = () => show("menu");
+$("openIntel").onclick = () => {
+  renderIntelArchive();
+  show("intelArch");
+};
+$("iBack").onclick = () => show("menu");
+$("igrid").onclick = (e) => {
+  const c = e.target.closest(".dcard[data-i]");
+  if (c) c.classList.toggle("on");
+};
 const DIFFS = [
   ["RECRUIT", 0.6],
   ["REGULAR", 1],
@@ -9427,4 +9986,12 @@ loop();
 window.__G = G;
 window.__P = P;
 // test hooks (headless checks)
-window.__dbg = { FX, decals, music: () => MUSIC && MUSIC.mode, startObjective, explode, V3 };
+window.__dbg = {
+  FX,
+  decals,
+  music: () => MUSIC && MUSIC.mode,
+  startObjective,
+  explode,
+  V3,
+  houses: () => G.houses,
+};

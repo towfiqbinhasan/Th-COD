@@ -32,7 +32,10 @@
       <div class="sub">DAWNBREAK · CAMPAIGN</div>
       <div class="press">CLICK ANYWHERE TO ENABLE SOUND</div>
       <div class="cards" id="cards"></div>
-      <div class="row"><button class="btn ghost" id="openDossier">CHARACTER DOSSIERS</button></div>
+      <div class="row">
+        <button class="btn ghost" id="openDossier">CHARACTER DOSSIERS</button
+        ><button class="btn ghost" id="openIntel">INTEL FILES</button>
+      </div>
       <div class="row diff" id="diff">
         <span style="font-family: Oswald; letter-spacing: 3px; color: var(--dim)">DIFFICULTY</span>
       </div>
@@ -53,11 +56,11 @@
       </div>
       <div class="controls">
         <b>WASD</b> move · <b>Mouse</b> aim · <b>LMB</b> fire · <b>RMB</b> aim down sights ·
-        <b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload · <b>1/2/3</b> primary (choose above) /
-        pistol / marksman (Shift while scoped = hold breath) · <b>G</b> frag grenade · <b>E</b> interact
-        (hold) · <b>E</b> (near vehicle) drive Jeep / APC / Tank / Helicopter · <b>F</b> flashlight ·
-        <b>V</b> inspect weapon · <b>4</b> recon drone (5 kills) · <b>5</b> artillery (10 kills) ·
-        <b>Esc</b> pause
+        <b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload · <b>1/2/3</b> primary
+        (choose above) / pistol / marksman (Shift while scoped = hold breath) · <b>G</b> frag grenade ·
+        <b>E</b> interact (hold) · <b>E</b> (near vehicle) drive Jeep / APC / Tank / Helicopter ·
+        <b>F</b> flashlight · <b>V</b> inspect weapon · <b>4</b> recon drone (5 kills) · <b>5</b> artillery
+        (10 kills) · <b>Esc</b> pause
       </div>
     </div>
 
@@ -66,6 +69,16 @@
       <div class="sub" style="margin: 0">TASK FORCE IRONCLAD · CLASSIFIED · TAP A FILE TO OPEN IT</div>
       <div class="dgrid" id="dgrid"></div>
       <div class="row"><button class="btn ghost" id="dBack">BACK</button></div>
+    </div>
+
+    <div id="intelArch" class="overlay hidden">
+      <h2>INTEL FILES</h2>
+      <div class="sub" style="margin: 0" id="icount"></div>
+      <div class="sub" style="margin: 0">
+        ONE DOCUMENT IS HIDDEN IN EVERY MISSION — LOOK INSIDE THE HOUSES
+      </div>
+      <div class="dgrid" id="igrid"></div>
+      <div class="row"><button class="btn ghost" id="iBack">BACK</button></div>
     </div>
 
     <div id="brief" class="overlay hidden">
@@ -134,6 +147,7 @@
       <div id="bar" class="hidden"><div></div></div>
       <div id="notice"></div>
       <div id="intro"></div>
+      <div id="doc" class="hidden"></div>
       <canvas id="radar" width="176" height="176"></canvas>
       <div id="health">
         <small>HEALTH</small>

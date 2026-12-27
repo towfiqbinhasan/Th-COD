@@ -1107,3 +1107,76 @@ body.audio-on #menu .press {
     width: 120px;
   }
 }
+
+/* ---------- INTEL: archive + recovered-document card ---------- */
+#intelArch {
+  background: rgba(5, 6, 7, 0.95);
+  align-items: stretch;
+  justify-content: flex-start;
+  overflow-y: auto;
+  padding: 28px 6vw;
+}
+#intelArch h2 {
+  font-family: Oswald;
+  letter-spacing: 4px;
+  font-size: clamp(28px, 4vw, 46px);
+}
+.dcard.locked {
+  cursor: default;
+  opacity: 0.55;
+}
+#doc {
+  position: absolute;
+  right: 24px;
+  top: 90px;
+  width: min(380px, calc(100vw - 32px));
+  padding: 16px 18px 12px;
+  background: #e9e0c9;
+  color: #2a241a;
+  font-family: Georgia, serif;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  transform: rotate(-1.2deg);
+  transition: opacity 0.6s;
+  animation: panelIn 0.4s ease-out;
+}
+#doc.hidden {
+  display: block;
+  opacity: 0;
+  pointer-events: none;
+}
+#doc small {
+  display: block;
+  font-family: Oswald, sans-serif;
+  letter-spacing: 2px;
+  color: #8a2a1a;
+  font-size: 12px;
+}
+#doc b {
+  display: block;
+  font-family: Oswald, sans-serif;
+  letter-spacing: 2px;
+  font-size: 20px;
+  margin: 4px 0 2px;
+}
+#doc i {
+  display: block;
+  font-size: 12px;
+  color: #6a5f4c;
+  margin-bottom: 8px;
+}
+#doc p {
+  font-size: 14px;
+  line-height: 1.45;
+  margin-bottom: 6px;
+}
+.story.secret {
+  border-left: 3px solid #c0392b;
+  padding-left: 10px;
+  color: #e6c9c3;
+}
+@media (max-width: 640px) {
+  #doc {
+    top: 70px;
+    right: 16px;
+  }
+}
