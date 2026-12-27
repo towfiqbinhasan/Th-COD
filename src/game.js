@@ -11138,6 +11138,13 @@ const SB_URL = "https://nleidnbngegakqprtqdq.supabase.co",
 const MP_KILLS = 20,
   MP_MAX = 8,
   MP_MAPS = [0, 1, 2, 3, 4, 5, 6, 7]; // land maps only — the sea maps need vehicles
+// invite links look like th-cod.vercel.app/?room=KZU5 — log in and you land straight in that room
+let INVITE =
+  (new URLSearchParams(location.search).get("room") || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 4) || null;
+const inviteURL = () => `${location.origin}${location.pathname}?room=${MP.code}`;
 const MP = { active: false, remotes: new Map(), k: 0, d: 0, sendT: 0, lastBy: null, lastByT: 0, map: 0 };
 let SB = null;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -11228,7 +11235,14 @@ function enterLobby(user) {
   $("mpWho").textContent = MP.name;
   $("mpStats").textContent =
     `KILLS ${m.kills || 0} · DEATHS ${m.deaths || 0} · K/D ${((m.kills || 0) / Math.max(1, m.deaths || 0)).toFixed(2)} · MATCHES ${m.matches || 0} · WINS ${m.wins || 0}`;
-  mpMsg("Pick a map and create a room, or join one below.");
+  mpMsg(INVITE ? `Joining room ${INVITE}…` : "Pick a map and create a room, or join one below.");
+  if (INVITE)
+    setTimeout(() => {
+      if (!INVITE || MP.active) return;
+      mpMsg(`Room ${INVITE} isn't open any more — ask for a new invite, or create a room.`, true);
+      INVITE = null;
+      history.replaceState(null, "", location.pathname);
+    }, 6000);
   $("mpMaps").innerHTML = MP_MAPS.map(
     (i) => `<button class="${i === MP.map ? "on" : ""}" data-m="${i}">${esc(MISSIONS[i].name)}</button>`,
   ).join("");
@@ -11245,6 +11259,12 @@ function renderRooms() {
   for (const list of Object.values(MP.lobby.presenceState()))
     for (const p of list)
       if (p.room) (rooms[p.room] ||= { map: p.map, n: 0, names: [] }).n++, rooms[p.room].names.push(p.name);
+  if (INVITE && !MP.active && rooms[INVITE] && rooms[INVITE].n < MP_MAX) {
+    const code = INVITE;
+    INVITE = null;
+    history.replaceState(null, "", location.pathname);
+    return mpStart(code, +rooms[code].map);
+  }
   const rows = Object.entries(rooms);
   $("mpRooms").innerHTML = rows.length
     ? rows
@@ -11320,6 +11340,13 @@ function mpStart(code, map) {
   $("mName").textContent = `ONLINE · ${M.name}`;
   $("nv").classList.toggle("hidden", M.time !== "night");
   $("kfeed").innerHTML = "";
+  $("copyInvite").classList.remove("hidden");
+  $("copyInvite").textContent = "COPY INVITE LINK";
+  $("restart").classList.add("hidden"); // restart would load the campaign mid-match
+  navigator.clipboard?.writeText(inviteURL()).then(
+    () => notice(`ROOM ${code} — INVITE LINK COPIED, SEND IT TO YOUR FRIENDS`),
+    () => notice(`ROOM ${code} — ESC → COPY INVITE LINK`),
+  );
   mpRespawn();
   lock();
 }
@@ -11577,9 +11604,16 @@ function mpLeave() {
   mpTrackLobby(null);
   $("mpDead").classList.add("hidden");
   $("sboard").classList.add("hidden");
+  $("copyInvite").classList.add("hidden");
+  $("restart").classList.remove("hidden");
   $("eNext").style.display = $("eRetry").style.display = "";
 }
 $("openMP").onclick = openMP;
+$("copyInvite").onclick = () =>
+  navigator.clipboard?.writeText(inviteURL()).then(
+    () => ($("copyInvite").textContent = "LINK COPIED ✓"),
+    () => prompt("Copy this invite link:", inviteURL()),
+  );
 $("mpBack").onclick = () => show("menu");
 $("mpLogin").onclick = () => mpAuth(false);
 $("mpSignup").onclick = () => mpAuth(true);
@@ -11674,6 +11708,7 @@ G.time = 0;
 show("menu");
 $("lmsg").textContent = "READY";
 $("loader").classList.add("done");
+if (INVITE) openMP();
 loop();
 window.__G = G;
 window.__P = P;
