@@ -11186,6 +11186,8 @@ async function mpAuth(signup) {
     name = cleanName($("mpName").value);
   if (!email || pass.length < 6) return mpMsg("Enter an email and a password of 6+ characters.", true);
   mpMsg(signup ? "Creating account…" : "Logging in…");
+  const btns = [$("mpLogin"), $("mpSignup")];
+  btns.forEach((b) => (b.disabled = true)); // one request at a time — a double click trips Supabase's rate limit
   try {
     const sb = await getSB();
     const r = signup
@@ -11195,13 +11197,26 @@ async function mpAuth(signup) {
           options: { data: { callsign: name, kills: 0, deaths: 0, matches: 0, wins: 0 } },
         })
       : await sb.auth.signInWithPassword({ email, password: pass });
-    if (r.error) return mpMsg(r.error.message, true);
-    if (!r.data.session) return mpMsg("Account created — confirm the link in your email, then log in.");
+    if (r.error) return mpMsg(friendlyAuth(r.error.message), true);
+    if (!r.data.session)
+      return mpMsg("Account created — open the confirmation link in your email, then press LOG IN.");
     enterLobby(r.data.user);
   } catch (e) {
     mpMsg(e.message, true);
+  } finally {
+    btns.forEach((b) => (b.disabled = false));
   }
 }
+const friendlyAuth = (m) =>
+  /not confirmed/i.test(m)
+    ? "Email not confirmed yet — open the link Supabase emailed you, then press LOG IN."
+    : /security purposes|rate limit/i.test(m)
+      ? "Too many tries — wait a minute, then press LOG IN (your account may already exist)."
+      : /already registered/i.test(m)
+        ? "This email already has an account — press LOG IN instead."
+        : /invalid login/i.test(m)
+          ? "Wrong email or password."
+          : m;
 
 // ---- lobby: live room list (presence on one shared channel) ----
 function enterLobby(user) {

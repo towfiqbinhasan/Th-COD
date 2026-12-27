@@ -1417,3 +1417,7 @@ body:has(#menu.hidden) .credit {
 .credits img {
   border-radius: 50%;
 }
+.btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
