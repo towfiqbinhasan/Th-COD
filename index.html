@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Iron Front: Dawnbreak</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Rajdhani:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="src/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="loader">
+      <div class="logo">IRON <span>FRONT</span></div>
+      <div class="tag">DAWNBREAK</div>
+      <div class="lbar"><div id="lfill"></div></div>
+      <div id="lmsg">LOADING ASSETS · 0%</div>
+      <div class="tip">Tip: hold <b>Shift</b> while scoped to steady your breath.</div>
+    </div>
+
+    <div id="menu" class="overlay">
+      <h1>IRON <span>FRONT</span></h1>
+      <div class="sub">DAWNBREAK · CAMPAIGN</div>
+      <div class="press">CLICK ANYWHERE TO ENABLE SOUND</div>
+      <div class="cards" id="cards"></div>
+      <div class="row"><button class="btn ghost" id="openDossier">CHARACTER DOSSIERS</button></div>
+      <div class="row diff" id="diff">
+        <span style="font-family: Oswald; letter-spacing: 3px; color: var(--dim)">DIFFICULTY</span>
+      </div>
+      <div class="row diff" id="gun">
+        <span style="font-family: Oswald; letter-spacing: 3px; color: var(--dim)">PRIMARY</span>
+      </div>
+      <div class="row diff" id="tod">
+        <span style="font-family: Oswald; letter-spacing: 3px; color: var(--dim)">TIME</span>
+      </div>
+      <div class="row diff" id="gfx">
+        <span style="font-family: Oswald; letter-spacing: 3px; color: var(--dim)">GRAPHICS</span>
+      </div>
+      <div class="row diff" id="vox">
+        <span style="font-family: Oswald; letter-spacing: 3px; color: var(--dim)">VOICE</span>
+      </div>
+      <div class="row diff" id="mus">
+        <span style="font-family: Oswald; letter-spacing: 3px; color: var(--dim)">MUSIC</span>
+      </div>
+      <div class="controls">
+        <b>WASD</b> move · <b>Mouse</b> aim · <b>LMB</b> fire · <b>RMB</b> aim down sights ·
+        <b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload · <b>1/2/3</b> primary (choose above) /
+        pistol / marksman (Shift while scoped = hold breath) · <b>G</b> frag grenade · <b>E</b> interact
+        (hold) · <b>E</b> (near vehicle) drive Jeep / APC / Tank / Helicopter · <b>F</b> flashlight ·
+        <b>V</b> inspect weapon · <b>4</b> recon drone (5 kills) · <b>5</b> artillery (10 kills) ·
+        <b>Esc</b> pause
+      </div>
+    </div>
+
+    <div id="dossier" class="overlay hidden">
+      <h2>CHARACTER DOSSIERS</h2>
+      <div class="sub" style="margin: 0">TASK FORCE IRONCLAD · CLASSIFIED · TAP A FILE TO OPEN IT</div>
+      <div class="dgrid" id="dgrid"></div>
+      <div class="row"><button class="btn ghost" id="dBack">BACK</button></div>
+    </div>
+
+    <div id="brief" class="overlay hidden">
+      <div class="panel">
+        <div class="meta" id="bMeta"></div>
+        <h2 id="bName"></h2>
+        <div id="bText"></div>
+        <ul id="bObj"></ul>
+        <div class="row">
+          <button class="btn" id="deploy">DEPLOY</button><button class="btn ghost" data-menu>BACK</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="pause" class="overlay hidden">
+      <div class="panel" style="max-width: 420px">
+        <h2>PAUSED</h2>
+        <div class="row">
+          <button class="btn" id="resume">RESUME</button
+          ><button class="btn ghost" id="restart">RESTART</button
+          ><button class="btn ghost" data-menu>QUIT</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="end" class="overlay hidden">
+      <div class="panel">
+        <div class="meta" id="eMeta"></div>
+        <h2 id="eTitle"></h2>
+        <div id="eStory"></div>
+        <div class="stats" id="eStats"></div>
+        <div class="row">
+          <button class="btn" id="eNext">NEXT MISSION</button
+          ><button class="btn ghost" id="eRetry">RETRY</button
+          ><button class="btn ghost" data-menu>MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="hud" class="hidden">
+      <div id="nv" class="hidden"></div>
+      <div id="scope"></div>
+      <div id="scopeO"></div>
+      <div id="nade" class="hidden">⚠ GRENADE</div>
+      <div id="vignette"></div>
+      <div id="dmgDir"><div></div></div>
+      <div id="compass"><div id="compassInner"></div></div>
+      <div id="objBox">
+        <div id="mName"></div>
+        <div id="objText"></div>
+      </div>
+      <div id="score">0</div>
+      <div id="boss" class="hidden">
+        <span></span>
+        <div><i></i></div>
+      </div>
+      <div id="feed"></div>
+      <div id="cross"><i></i><i></i><i></i><i></i></div>
+      <div id="hitm"></div>
+      <div id="pops"></div>
+      <div id="marker" class="hidden">
+        <div class="dia"></div>
+        <span></span>
+      </div>
+      <div id="prompt" class="hidden"></div>
+      <div id="bar" class="hidden"><div></div></div>
+      <div id="notice"></div>
+      <div id="intro"></div>
+      <canvas id="radar" width="176" height="176"></canvas>
+      <div id="health">
+        <small>HEALTH</small>
+        <div id="hpBar"><div id="hpFill"></div></div>
+      </div>
+      <div id="weap">
+        <div id="wName"></div>
+        <div id="aBar"></div>
+        <div id="ammo"><b id="aMag">30</b> / <span id="aRes">180</span></div>
+        <div id="gren"></div>
+      </div>
+    </div>
+
+    <div id="cine">
+      <div class="bar t"></div>
+      <div class="bar b"></div>
+      <div id="cineTitle"></div>
+      <div id="skip">SPACE · SKIP ▸</div>
+    </div>
+    <div id="sub"></div>
+
+    <script>
+      // Loader watchdog: explain why loading stalls instead of sitting at 0% forever.
+      (function () {
+        const msg = (html) => {
+          document.getElementById("lmsg").innerHTML = html;
+          document.querySelector("#loader .tip").style.display = "none";
+        };
+        if (location.protocol === "file:") {
+          msg(
+            '<b style="color:#ff8a6a">THIS GAME CANNOT RUN FROM file://</b><br><br>' +
+              "Browsers block game files opened directly from disk.<br>" +
+              "Start it with the launcher in the game folder:<br><br>" +
+              '<code style="color:#e8b84a">./start.sh</code> &nbsp;or double-click <b>IRON FRONT.desktop</b><br><br>' +
+              'or run <code style="color:#e8b84a">python3 -m http.server 8765</code> and open <b>http://localhost:8765</b>',
+          );
+          return;
+        }
+        setTimeout(() => {
+          const w = document.getElementById("lfill").style.width;
+          if (!document.getElementById("loader").classList.contains("done") && (!w || w === "0%"))
+            msg(
+              '<b style="color:#ff8a6a">STILL LOADING…</b><br>The 3D engine is downloaded from the internet (cdn.jsdelivr.net).<br>Check your connection, then reload the page.',
+            );
+        }, 20000);
+      })();
+    </script>
+    <script type="module" src="src/game.js"></script>
+  </body>
+</html>
