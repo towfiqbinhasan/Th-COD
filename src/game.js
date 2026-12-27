@@ -462,6 +462,7 @@ function updateAudioFX(dt) {
   if (G.deafT > 0) cut = 350 + (1 - Math.min(1, G.deafT / 2.6)) * 4000;
   const playing = G.state === "playing";
   if (playing && P.hp < 30) cut = Math.min(cut, 1500 + P.hp * 80);
+  if (G.underwater) cut = Math.min(cut, 500);
   muffle.frequency.setTargetAtTime(cut, AC.currentTime, 0.08);
   updateAmbience(dt);
   if (playing && P.hp < 35 && (heartT -= dt) <= 0) {
@@ -1588,7 +1589,7 @@ function makeLevel(scene) {
       }
     }
   };
-  L.rock = (x, z, s = 1, c = "#8a7b66", collide = false) => {
+  L.rock = (x, z, s = 1, c = "#8a7b66", collide = false, yOff = 0) => {
     const v = Math.floor(rnd() * 4);
     const rg = geo("rock" + v, () => {
       const q = new THREE.IcosahedronGeometry(1, 3),
@@ -1606,7 +1607,7 @@ function makeLevel(scene) {
       return q;
     });
     const rm = MAT["rock" + c] || (MAT["rock" + c] = texMat(T.wall, c, [1.5, 1.5], 1));
-    const me = mesh(rg, rm, x, s * 0.3, z, R(0, 6));
+    const me = mesh(rg, rm, x, s * 0.3 + yOff, z, R(0, 6));
     me.scale.set(s * R(0.8, 1.4), s * R(0.5, 0.9), s * R(0.8, 1.3));
     me.rotation.x = R(-0.3, 0.3);
     collide ? L.solidAdd(me) : L.deco(me);
@@ -2260,7 +2261,7 @@ function makeLevel(scene) {
     }
     return { x: cx, z: cz };
   };
-  L.enemy = (x, z, group, rot) => L.enemies.push({ x, z, group, rot });
+  L.enemy = (x, z, group, rot, y = 0) => L.enemies.push({ x, z, group, rot, y });
   L.road = (x, z, w, d, t = T.dirt) => {
     const me = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
@@ -3363,6 +3364,374 @@ function makeLevel(scene) {
     );
     L.houses.push({ x, z, w, d, h, stairs, sx0: x0, sz: sz0, table: new V3(tx, 0.82, tz) });
     return layout;
+  };
+  // ===================== SEA SET PIECES =====================
+  const steelM = () => (MAT.platSteel ||= texMat(T.metal, "#5a5650", [3, 3], 0.6));
+  // straight stair along -Z: bottom at (x, z0) at height y0, climbing to y1
+  L.stairs = (x, z0, y0, y1, width = 1.6) => {
+    const n = Math.ceil((y1 - y0) / 0.3),
+      rise = (y1 - y0) / n,
+      run = 0.32;
+    for (let i = 1; i <= n; i++) {
+      const za = z0 - (i - 1) * run,
+        top = y0 + i * rise;
+      pushInst(L.inst.step, x, (top - 0.4 + top) / 2 - 0.0, za - run / 2, 0, width, 0.4, run);
+      L.colliders.push(new THREE.Box3(new V3(x - width / 2, -30, za - run), new V3(x + width / 2, top, za)));
+    }
+    for (const sx of [-1, 1])
+      beam(
+        L.inst.steel,
+        new V3(x + (sx * width) / 2, y0 + 1, z0),
+        new V3(x + (sx * width) / 2, y1 + 1, z0 - n * run),
+        0.05,
+      );
+    return z0 - n * run;
+  };
+  // offshore platform: deck on four legs, derrick, accommodation block, helipad, flare boom
+  L.platform = (cx, cz) => {
+    const DY = 8,
+      W = 36,
+      D = 28;
+    L.box(cx, DY - 0.3, cz, W, 0.6, D, steelM());
+    for (const [lx, lz] of [
+      [-14, -10],
+      [14, -10],
+      [-14, 10],
+      [14, 10],
+    ]) {
+      const leg = mesh(
+        geo("leg", () => new THREE.CylinderGeometry(1.4, 1.7, 34, 16)),
+        (MAT.leg ||= texMat(T.metal, "#7a5a3a", [2, 8], 0.7)),
+        cx + lx,
+        DY - 17,
+        cz + lz,
+      );
+      L.solidAdd(leg);
+      for (let k = 0; k < 2; k++)
+        beam(
+          L.inst.steel,
+          new V3(cx + lx, -12 + k * 9, cz + lz),
+          new V3(cx - lx * 0.0 + lx * -1, -4 + k * 9, cz + lz),
+          0.3,
+        ); // cross bracing
+    }
+    // railings round the deck edge
+    for (const [ax, az, bx, bz] of [
+      [-W / 2, -D / 2, W / 2, -D / 2],
+      [-W / 2, D / 2, -2, D / 2],
+      [2, D / 2, W / 2, D / 2],
+      [-W / 2, -D / 2, -W / 2, D / 2],
+      [W / 2, -D / 2, W / 2, D / 2],
+    ])
+      beam(L.inst.steel, new V3(cx + ax, DY + 1, cz + az), new V3(cx + bx, DY + 1, cz + bz), 0.06);
+    // accommodation block with a lit window strip
+    L.box(cx - 10, DY + 2.5, cz - 7, 12, 5, 9, (MAT.accom ||= texMat(T.metal, "#d8d2c4", [3, 2], 0.6)));
+    L.box(cx - 10, DY + 3.4, cz - 2.45, 11, 0.6, 0.1, lampMat("#ffe0a0", 0.9), false);
+    // helipad on the roof of the block
+    const pad = new THREE.Mesh(
+      new THREE.CircleGeometry(4.2, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({
+        roughness: 0.8,
+        map: canvasTex(256, (c, s) => {
+          c.fillStyle = "#3a3e3a";
+          c.fillRect(0, 0, s, s);
+          c.strokeStyle = "#e8c440";
+          c.lineWidth = 10;
+          c.beginPath();
+          c.arc(s / 2, s / 2, s * 0.42, 0, 7);
+          c.stroke();
+          c.fillStyle = "#f2f2ea";
+          c.font = "bold 150px Oswald, sans-serif";
+          c.textAlign = "center";
+          c.fillText("H", s / 2, s * 0.7);
+        }),
+      }),
+    );
+    pad.position.set(cx - 10, DY + 5.03, cz - 7);
+    L.deco(pad);
+    // derrick: tapering lattice tower with a crown block
+    const dx = cx + 9,
+      dz = cz - 6;
+    for (let i = 0; i < 11; i++) {
+      const y0 = DY + i * 2.6,
+        y1 = y0 + 2.6,
+        w0 = 3 - i * 0.22,
+        w1 = 3 - (i + 1) * 0.22;
+      for (const [a, b] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ]) {
+        beam(L.inst.steel, new V3(dx + a * w0, y0, dz + b * w0), new V3(dx + a * w1, y1, dz + b * w1), 0.16);
+      }
+      beam(L.inst.steel, new V3(dx - w0, y0, dz - w0), new V3(dx + w1, y1, dz - w1), 0.07);
+      beam(L.inst.steel, new V3(dx + w0, y0, dz + w0), new V3(dx - w1, y1, dz + w1), 0.07);
+    }
+    L.box(dx, DY + 29, dz, 1.6, 1.2, 1.6, steelM(), false);
+    L.box(dx, DY + 0.6, dz, 6.5, 1.2, 6.5, steelM());
+    // flare boom off the north side
+    beam(L.inst.steel, new V3(cx - 16, DY, cz - 14), new V3(cx - 26, DY + 14, cz - 30), 0.6);
+    const flame = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: T.fire, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    flame.position.set(cx - 26.5, DY + 15.5, cz - 31);
+    L.deco(flame);
+    L.updaters.push(() => flame.scale.set(3 + R(0, 1), 5 + R(0, 2), 1));
+    L.smokeColumn(cx - 26.5, cz - 31, 4, DY + 17);
+    // deck clutter: containers, crates, pipes
+    L.container(cx + 4, cz + 6, 0, "#2f5a6b", DY);
+    L.container(cx - 4, cz + 9, Math.PI / 2, "#8a6d2f", DY);
+    L.container(cx + 12, cz + 8, Math.PI / 2, undefined, DY);
+    for (const [x, z] of [
+      [cx - 2, cz - 3],
+      [cx + 3, cz - 9],
+      [cx - 15, cz + 6],
+      [cx + 15, cz - 1],
+    ])
+      L.crate(x, z, 1.1, DY);
+    L.pipe(
+      [
+        [cx - 3, DY + 0.6, cz - 12],
+        [cx + 6, DY + 0.6, cz - 12],
+        [cx + 7, DY + 3, cz - 10],
+      ],
+      0.35,
+    );
+    // pontoon dock on the south side and the stair up to the deck
+    // the stair must top out exactly at the deck edge, so its foot is placed from the step count
+    const sz0 = cz + D / 2 + Math.ceil((DY - 0.4) / 0.3) * 0.32;
+    L.box(cx, 0.15, sz0 + 2.5, 16, 0.5, 5, (MAT.pontoon ||= texMat(T.wood, "#6a5a48", [4, 1])));
+    L.stairs(cx, sz0, 0.4, DY, 1.8);
+    for (const sx of [-6, 6]) L.box(cx + sx, -1, sz0 + 5, 0.5, 3, 0.5, steelM()); // mooring posts
+    return DY;
+  };
+  // enemy gunboat: circles a point, guns at the player in range; can drop depth charges on a shallow sub
+  L.gunboat = (id, cx, cz, rad, speed, phase = 0, depthCharges = false) => {
+    const m = makeBoatModel(true),
+      g = m.g;
+    L.solid.add(g);
+    const t = L.target(id, g, 3.2, 320, "gunboat");
+    let a = phase,
+      cd = R(1, 2),
+      dc = 4;
+    // searchlights only at night (a fixed light count per level keeps shaders from recompiling)
+    const searchlight = L.night ? new THREE.SpotLight(0xfff2d0, 300, 90, 0.18, 0.5, 1.2) : null;
+    if (searchlight) {
+      searchlight.position.set(0, 2.6, 0.5);
+      searchlight.target.position.set(0, -4, 25);
+      g.add(searchlight, searchlight.target);
+    }
+    L.updaters.push((dt) => {
+      if (!t.alive) {
+        g.position.y = Math.max(-3, g.position.y - dt * 0.3); // sinking
+        if (searchlight) searchlight.intensity = 0;
+        return;
+      }
+      a += (speed / rad) * dt * (G.alarm ? 1.5 : 1);
+      g.position.set(
+        cx + Math.cos(a) * rad,
+        waveH(cx + Math.cos(a) * rad, cz + Math.sin(a) * rad) - 0.25,
+        cz + Math.sin(a) * rad,
+      );
+      g.rotation.y = -a + (speed > 0 ? Math.PI : 0);
+      g.rotation.z = Math.sin(WIND.value * 1.3 + phase) * 0.05;
+      if (G.state !== "playing") return;
+      const tp = aimTarget(),
+        dist = g.position.distanceTo(tp),
+        deepSub = P.vehicle && P.vehicle.type === "sub" && P.vehicle.pos.y < -4;
+      if (!deepSub && dist < 75 && (cd -= dt) <= 0) {
+        cd = R(0.9, 1.6) / G.diff;
+        const muz = m.muzzle.getWorldPosition(new V3());
+        m.gun.lookAt(tp);
+        const hit = Math.random() < 0.38 - dist * 0.003;
+        tracer(muz, tp.clone().add(_v.set(R(-1, 1), R(-0.5, 0.5), R(-1, 1)).multiplyScalar(hit ? 0.2 : 2)));
+        SND.rifle(dist, muz);
+        if (hit) damagePlayer(R(4, 8) * G.diff, g.position);
+      }
+      // depth charges: roll one off the stern when a sub is close and not deep enough
+      const v = P.vehicle;
+      if (
+        depthCharges &&
+        v &&
+        v.type === "sub" &&
+        (dc -= dt) <= 0 &&
+        d2D(g.position, v.pos) < 28 &&
+        v.pos.y > -13
+      ) {
+        dc = 3.5;
+        const drop = g.position.clone();
+        SND.beep();
+        setTimeout(() => {
+          if (G.state !== "playing") return;
+          const at = new V3(drop.x + R(-3, 3), Math.max(v.pos.y, -14), drop.z + R(-3, 3));
+          explode(at, false);
+          puff(at.clone().setY(1), T.smoke, 7, 2.5, 4);
+          G.shake = Math.max(G.shake, 0.8);
+          if (P.vehicle === v && v.pos.distanceTo(at) < 9) v.hurt(22 * (1 - v.pos.distanceTo(at) / 9) + 6);
+        }, 1800);
+      }
+    });
+    return t;
+  };
+  // naval mine on a chain: drifts gently, detonates when a hull comes close
+  L.mine = (x, y, z) => {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    const shell = new THREE.Mesh(
+      geo("mineG", () => new THREE.SphereGeometry(0.9, 16, 12)),
+      mat("#2a2c2a", 0.5, 0.7),
+    );
+    g.add(shell);
+    for (let i = 0; i < 8; i++) {
+      const sp = new THREE.Mesh(
+        geo("spike", () => new THREE.CylinderGeometry(0.06, 0.1, 0.5, 6)),
+        mat("#3a3a36", 0.5, 0.7),
+      );
+      const a = (i / 8) * Math.PI * 2,
+        e = i % 2 ? 0.5 : -0.4;
+      sp.position.set(Math.cos(a) * Math.cos(e) * 1.0, Math.sin(e) * 1.0, Math.sin(a) * Math.cos(e) * 1.0);
+      sp.lookAt(0, 0, 0);
+      sp.rotateX(Math.PI / 2);
+      g.add(sp);
+    }
+    L.deco(g);
+    L.deco(
+      new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([new V3(x, y - 0.9, z), new V3(x, -24, z)]),
+        (MAT.wire ||= new THREE.LineBasicMaterial({ color: 0x111111 })),
+      ),
+    );
+    let live = true;
+    L.updaters.push(() => {
+      if (!live) return;
+      g.position.y = y + Math.sin(WIND.value * 0.8 + x) * 0.3;
+      const v = P.vehicle;
+      if (v && (v.type === "sub" || v.type === "boat") && v.pos.distanceTo(g.position) < 3.6) {
+        live = false;
+        L.scene.remove(g);
+        explode(g.position.clone(), false);
+        v.hurt(45);
+        G.shake = 1;
+        notice("MINE!");
+      }
+    });
+  };
+  // kelp forest: tall swaying ribbons on the seabed
+  L.kelp = (cx, cz, n = 40, spread = 20) => {
+    const m = (MAT.kelp ||= windy(
+      new THREE.MeshStandardMaterial({ color: "#2f5a2a", roughness: 0.9, side: THREE.DoubleSide }),
+      0.5,
+    ));
+    for (let i = 0; i < n; i++) {
+      const h = R(6, 14),
+        me = new THREE.Mesh(
+          geo("kelpG", () => new THREE.PlaneGeometry(0.5, 1, 1, 8).translate(0, 0.5, 0)),
+          m,
+        );
+      me.scale.set(1, h, 1);
+      me.position.set(cx + R(-spread, spread), -24, cz + R(-spread, spread));
+      me.rotation.y = R(0, 6);
+      L.deco(me);
+    }
+  };
+  // sunken freighter on its side
+  L.shipwreck = (x, z, rot = 0) => {
+    const g = new THREE.Group();
+    g.position.set(x, -20, z);
+    g.rotation.set(0.1, rot, 0.9);
+    const rust = (MAT.wreckRust ||= texMat(T.metal, "#5a3a26", [6, 2], 0.95));
+    const B2 = (w, h, d, px, py, pz) => {
+      const me = new THREE.Mesh(
+        geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+        rust,
+      );
+      me.scale.set(w, h, d);
+      me.position.set(px, py, pz);
+      g.add(me);
+    };
+    B2(8, 6, 40, 0, 0, 0);
+    B2(6, 5, 8, 0, 5, -12);
+    B2(1, 8, 1, 0, 9, 4);
+    L.deco(g);
+  };
+  // concrete submarine pen cut into a rocky island; open to the south
+  L.subpen = (cx, cz) => {
+    const conc = (MAT.penConc ||= grime(texMat(T.concrete, "#8d8a82", [4, 3]))),
+      wall = (x, y, z, w, h, d) => L.box(x, y, z, w, h, d, conc);
+    wall(cx - 15, -7, cz - 10, 4, 34, 60); // side walls from the seabed up
+    wall(cx + 15, -7, cz - 10, 4, 34, 60);
+    wall(cx, -7, cz - 41, 34, 34, 4); // back wall
+    wall(cx, 11, cz - 10, 34, 2.5, 60); // roof
+    // walkways along both walls, with crates and lamps
+    for (const sx of [-1, 1]) {
+      L.box(cx + sx * 11.5, 0.8, cz - 12, 3, 0.4, 50, conc);
+      for (let i = 0; i < 3; i++) L.crate(cx + sx * 11.5, cz - 30 + i * 14, 1, 1);
+      const lamp = new THREE.PointLight(0xffa040, 120, 30, 2);
+      lamp.position.set(cx + sx * 11, 8, cz - 12);
+      L.deco(lamp);
+      L.box(cx + sx * 12.9, 8, cz - 12, 0.2, 0.3, 1.2, lampMat("#ffb060", 2), false);
+    }
+    // the island: giant rocks piled around the pen
+    for (let i = 0; i < 26; i++) {
+      const a = R(0, Math.PI * 2),
+        r = R(22, 46);
+      if (Math.sin(a) > 0.55) continue; // keep the mouth (south) clear
+      const sc = R(8, 15);
+      L.rock(cx + Math.cos(a) * r, cz - 10 + Math.sin(a) * r * 1.1, sc, "#5e5a52", true, -sc * 0.8); // sunk deep so no gap shows underwater
+    }
+    // warning stencil over the mouth
+    const sign = mesh(
+      geo("penSign", () => new THREE.PlaneGeometry(10, 1.6)),
+      stencil("PEN 2 · RESTRICTED", 512, 96, "rgba(230,200,60,.9)"),
+      cx,
+      9,
+      cz + 20.1,
+    );
+    L.deco(sign);
+  };
+  // the target: a diesel-electric attack submarine moored in the pen
+  L.kraken = (id, x, z) => {
+    const g = new THREE.Group();
+    g.position.set(x, -1.6, z);
+    const hull = (MAT.krakenHull ||= new THREE.MeshStandardMaterial({
+      color: "#1c2024",
+      roughness: 0.55,
+      metalness: 0.4,
+    }));
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(3.2, 30, 8, 24).rotateX(Math.PI / 2), hull);
+    g.add(body);
+    const sail = new THREE.Mesh(
+      geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+      hull,
+    );
+    sail.scale.set(2.2, 4.5, 7);
+    sail.position.set(0, 4.5, 4);
+    g.add(sail);
+    for (const sx of [-1, 1]) {
+      const pl = new THREE.Mesh(
+        geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
+        hull,
+      );
+      pl.scale.set(3.5, 0.2, 1.4);
+      pl.position.set(sx * 2.4, 5.5, 4.5);
+      g.add(pl);
+    }
+    decalPlane(
+      g,
+      stencil("S-41 KRAKEN", 512, 96, "rgba(200,200,190,.8)"),
+      4,
+      0.8,
+      3.22,
+      1.2,
+      8,
+      0,
+      Math.PI / 2,
+    );
+    g.traverse((o) => (o.castShadow = true));
+    L.solid.add(g);
+    L.updaters.push(() => (g.position.y = -1.6 + waveH(x, z) * 0.3));
+    return L.target(id, g, 16, 900, "submarine Kraken");
   };
   L.bannerOn = (n) => {
     const tall = (L.blds || []).filter((b) => b[4] >= 5 && b[2] > 4);
@@ -5033,6 +5402,270 @@ const BOSSES = [
     [],
     ["MALIK", "REYES"],
   ];
+// ======================= ACT III · THE DEEP =======================
+const ACT3_STYLE = {
+  uniforms: ["#1f2a33", "#26313a", "#1b232a", "#2c353c"],
+  pants: ["#171c20", "#20262b"],
+  gear: ["#1a1f23", "#252a2e"],
+  tints: ["#4f5a63", "#58626a"],
+  camos: [["#2a3640", "#1c252c", "#3a4650", "#141a1f"]],
+  helmet: 0.6,
+  mask: 0.55,
+  maskCols: ["#1a1a1a", "#2a3038"],
+};
+MISSIONS.push(
+  {
+    name: "IRON TIDE",
+    place: "Harbinger Platform, Gulf of Sahel",
+    time: "dawn",
+    clock: "05:20",
+    ground: "concrete",
+    sea: true,
+    start: [0, 150],
+    yaw: 0,
+    startVehicle: 0,
+    style: ACT3_STYLE,
+    brief: [
+      "Six weeks after the accord. Account 7731 led Noor to Meridian Maritime — the shipping arm of Black Meridian — and to the last eighteen crates from the Forge. They went to sea.",
+      "The Harbinger oil platform refuels a submarine Meridian bought from a scrapyard navy: the S-41 Kraken. Its patrol route is on a server in the platform's control room.",
+      "Take the patrol boat in, sink the three gunboats guarding the platform (left mouse MG, right mouse rockets), tie up at the pontoon, climb to the deck and download the route. Then get clear.",
+    ],
+    build(L) {
+      L.platform(0, -40);
+      const n1 = L.solid.children.length,
+        n2 = L.scene.children.length;
+      L.table(-10, -2.2 - 40 + 2, "route", "download the Kraken's route");
+      for (const o of [...L.solid.children.slice(n1), ...L.scene.children.slice(n2)]) o.position.y += 8;
+      L.gunboat("gb1", -30, 10, 26, 7, 0);
+      L.gunboat("gb2", 34, 0, 24, -8, 2);
+      L.gunboat("gb3", 0, 55, 30, 6, 4);
+      for (let i = 0; i < 4; i++) L.mine(R(-60, 60), -1.2, R(70, 110));
+      L.shipwreck(-50, 60, 0.6);
+      L.kelp(-30, 40, 50, 30);
+      L.kelp(40, 80, 40, 25);
+      L.enemy(0, -36, "A", 0, 8); // Harpoon
+      for (const [x, z] of [
+        [-6, -30],
+        [8, -28],
+        [-14, -44],
+        [12, -48],
+        [4, -50],
+        [-4, -42],
+        [15, -34],
+        [-16, -30],
+        [-8, -52],
+      ])
+        L.enemy(x, z, "A", undefined, 8);
+      L.spawns = [];
+    },
+    objectives: () => [
+      {
+        type: "destroy",
+        ids: ["gb1", "gb2", "gb3"],
+        text: "Sink the 3 gunboats (LMB machine gun · RMB rockets)",
+      },
+      {
+        type: "reach",
+        pos: [0, -30],
+        r: 6,
+        onFoot: true,
+        minY: 6,
+        text: "Tie up at the pontoon (E to leave the boat) and climb to the deck",
+      },
+      { type: "kill", group: "A", text: "Clear the platform" },
+      { type: "interact", ids: ["route"], text: "Download the Kraken's patrol route" },
+      { type: "reach", pos: [0, 170], r: 18, text: "Get back to the boat and run south" },
+    ],
+  },
+  {
+    name: "DEEP SILENCE",
+    place: "Kraken Rock Sub Pen, Sahel Coast",
+    time: "night",
+    clock: "01:40",
+    ground: "concrete",
+    sea: true,
+    start: [0, 150],
+    yaw: 0,
+    startVehicle: 0,
+    style: ACT3_STYLE,
+    brief: [
+      "The route led to Kraken Rock: a Cold War submarine pen blasted into a coastal island. The Kraken sails at dawn with the Forge rockets aboard. Target: the accord ceremony on the Kharzan City waterfront.",
+      "Manta's mini-sub gets you in. Dive (C), surface (SPACE). Below four metres the patrol boats cannot see you — but they will drop depth charges if you run shallow near them. Mind the mines in the channel.",
+      "Get inside the pen and put torpedoes (left mouse) into the Kraken until she breaks. Right mouse pings sonar. Then get back to open water.",
+    ],
+    build(L) {
+      L.subpen(0, -30);
+      L.kraken("kraken", 0, -38);
+      L.gunboat("pb1", -20, 40, 28, 6, 0, true);
+      L.gunboat("pb2", 22, 70, 24, -7, 2, true);
+      L.gunboat("pb3", 0, 14, 14, 5, 4, true);
+      for (const [x, y, z] of [
+        [-8, -6, 95],
+        [10, -10, 90],
+        [-14, -4, 70],
+        [4, -12, 62],
+        [16, -7, 50],
+        [-6, -9, 38],
+        [12, -3, 28],
+        [-12, -14, 22],
+      ])
+        L.mine(x, y, z);
+      L.shipwreck(30, 110, -0.4);
+      L.kelp(-25, 90, 60, 25);
+      L.kelp(25, 50, 50, 20);
+      for (const [x, z] of [
+        [-11.5, -55],
+        [-11.5, -35],
+        [11.5, -50],
+        [11.5, -30],
+        [-11.5, -22],
+        [11.5, -20],
+      ])
+        L.enemy(x, z, "A", Math.PI, 1);
+      L.spawns = [];
+    },
+    objectives: () => [
+      { type: "reach", pos: [0, -2], r: 12, text: "Dive under the patrols and slip into the sub pen" },
+      {
+        type: "destroy",
+        ids: ["kraken"],
+        text: "Torpedo the Kraken (left mouse)",
+        onComplete() {
+          G.alarm = true;
+          notice("KRAKEN BREAKING UP — GET OUT");
+        },
+      },
+      { type: "reach", pos: [0, 175], r: 22, text: "Escape to open water" },
+    ],
+  },
+);
+STORY.push(
+  {
+    intro: [
+      {
+        from: [60, 14, 160],
+        to: [30, 10, 90],
+        look: [0, 8, -40],
+        lines: [
+          ["NARR", "Six weeks after the Kharzan peace accord. The war was over — on paper."],
+          ["NARR", "Account 7731 was still paying. The money led to the sea."],
+        ],
+      },
+      {
+        from: [-40, 30, -10],
+        to: [-20, 22, -70],
+        look: [0, 10, -40],
+        lines: [
+          [
+            "NOOR",
+            "Ironclad, this is Overlord. Meet the Harbinger. Meridian Maritime refuels a submarine here — the Kraken.",
+          ],
+          [
+            "MANTA",
+            "Lieutenant Rook, navy. Call me Manta. That boat is a forty-year-old diesel hunter-killer. Quiet, nasty, and now it's carrying your rockets.",
+          ],
+          ["KARIM", "Then we find out where it's going. Ironclad moving."],
+        ],
+      },
+    ],
+    radio: {
+      0: [
+        [
+          "MANTA",
+          "Three gunboats on the perimeter. They'll come at you in circles — keep moving and give them the MG.",
+        ],
+      ],
+      1: [
+        [
+          "NOOR",
+          "Perimeter clear. Tie up at the pontoon and take the stairs — the control room is on the main deck.",
+        ],
+      ],
+      2: [
+        ["HARPOON", "You're a long way from the desert, soldier. Out here, the sea buries what I shoot."],
+        ["MANTA", "That's Niko Vale — Harpoon. Ex-navy diver. Don't let him flank you on the deck."],
+      ],
+      3: [
+        [
+          "NOOR",
+          "Deck is yours. The server is in the control room by the accommodation block. Pull the route.",
+        ],
+      ],
+      4: [
+        ["KARIM", "Route's downloading... it ends at a place called Kraken Rock."],
+        [
+          "MANTA",
+          "A Cold War sub pen. If she's there, she sails at dawn. Get to the boat, Sergeant — the whole gulf heard that.",
+        ],
+      ],
+    },
+    outro:
+      "The Harbinger burned behind them as the sun came up. The patrol route ended at Kraken Rock, an island pen built to hide submarines from satellites. The Kraken's next destination was written in a captain's hand on the last page: the Kharzan City waterfront, the morning of the accord ceremony.",
+  },
+  {
+    intro: [
+      {
+        from: [30, 6, 190],
+        to: [8, 3, 150],
+        look: [0, 0, 120],
+        lines: [
+          ["NARR", "Kraken Rock. One hour forty minutes after midnight."],
+          [
+            "MANTA",
+            "My little boat is yours, Sergeant. She's slow, she's quiet, and she carries four eels. Bring her back.",
+          ],
+        ],
+      },
+      {
+        from: [0, 18, 60],
+        to: [0, 10, 0],
+        look: [0, 2, -30],
+        lines: [
+          [
+            "TRIDENT",
+            "This is Commander Idris Kane of the Kraken. To whoever is listening on this channel — the accord dies at sunrise.",
+          ],
+          ["NOOR", "Kane. Ex-navy, cashiered for selling sonar codes. He works for whoever pays most."],
+          ["KARIM", "Then tonight nobody pays him. Diving."],
+        ],
+      },
+    ],
+    radio: {
+      0: [
+        [
+          "MANTA",
+          "Patrol boats with searchlights. Stay below four metres and they're blind. Shallow near them and they'll roll depth charges.",
+        ],
+      ],
+      1: [
+        [
+          "MANTA",
+          "You're in the pen. She's moored dead ahead. Put the eels into her — she'll need more than one.",
+        ],
+        ["TRIDENT", "Intruder in the pen! Crew to stations — cast off, cast off!"],
+      ],
+      2: [
+        ["NOOR", "Kraken is breaking up! Secondary explosions — those are the rockets going with her!"],
+        ["MANTA", "Then GO. Full ahead, keep her deep, and don't stop until the water turns blue."],
+      ],
+    },
+    outro:
+      "The Kraken went down in her own pen with the last of the Forge's rockets inside her. At sunrise the accord ceremony began on the Kharzan City waterfront, and nobody in the crowd knew how close it had come. Commander Kane was pulled from the water by a fishing boat and handed to Noor. He asked for a lawyer. Noor asked him about account 7731.",
+  },
+);
+BOSSES.push(
+  {
+    name: 'NIKO "HARPOON" VALE',
+    key: "HARPOON",
+    hp: 700,
+    tint: "#1e2a30",
+    taunt: "You're a long way from the desert, soldier!",
+  },
+  null,
+);
+ALLIES.push([], []);
+VEHICLES.push([["boat", 0, 150, Math.PI]], [["sub", 0, 150, Math.PI]]);
+
 MISSIONS.forEach((m, i) => {
   const st = STORY[i],
     of = m.objectives;
@@ -5847,7 +6480,7 @@ class Enemy {
           camo: st.camos && rnd() < 0.6 ? pick(st.camos) : null,
         });
     this.g = this.h.group;
-    this.g.position.set(x, 0, z);
+    this.g.position.set(x, o.y || 0, z);
     this.g.rotation.y = o.rot ?? R(0, 6.28);
     this.g.traverse((m) => {
       if (m.isMesh) m.userData.enemy = this;
@@ -5928,6 +6561,7 @@ class Enemy {
     this.fallDir = facing ? -1 : 1;
     this.fallTwist = R(-0.5, 0.5);
     this.fallSpeed = head ? 2.4 : 1.7;
+    this.baseY = pos.y;
     groundDecal(
       pos.x + Math.sin(ry) * this.fallDir * 0.9,
       pos.y,
@@ -5962,6 +6596,7 @@ class Enemy {
     }
   }
   sight(dist, dx, dz) {
+    if (P.vehicle && P.vehicle.type === "sub" && P.vehicle.pos.y < -4) return false; // a deep sub is invisible
     // stealth missions played in daylight (TIME option): guards are drowsier so sneaking stays possible
     let range = G.mission.time === "night" ? (G.flashlight ? 60 : 26) : G.mission.alarm ? 30 : 80;
     if (this.state === "alert") range *= 1.5;
@@ -6001,7 +6636,7 @@ class Enemy {
         const k = easeOutBounce(this.deadT);
         this.g.rotation.x = this.fallDir * k * 1.5;
         this.g.rotation.z = this.fallTwist * k;
-        pos.y = k * 0.12;
+        pos.y = (this.baseY || 0) + k * 0.12;
         if (!this.real) this.h.lKnee.rotation.x = this.h.rKnee.rotation.x = k * 0.4;
       }
       return;
@@ -6090,8 +6725,14 @@ class Enemy {
       }
     }
     if (mv.lengthSq() > 0) {
+      const ox = pos.x,
+        oz = pos.z;
       pos.addScaledVector(mv, speed * dt);
-      collide(pos, 0.35, 0);
+      collide(pos, 0.35, pos.y);
+      const gy = groundAt(pos.x, pos.z, pos.y, 0.25);
+      if (gy < pos.y - 0.6)
+        pos.set(ox, pos.y, oz); // edge of a deck or roof: stop instead of falling
+      else pos.y = gy;
       this.anim(speed, dt);
     } else this.anim(0, dt);
   }
@@ -6469,7 +7110,23 @@ function tracer(a, b) {
   });
 }
 const decals = [];
+// bullets chip away at targets such as gunboats (explosions still do most of the work)
+function bulletTarget(h, dmg) {
+  for (let o = h.object; o; o = o.parent)
+    for (const t of Object.values(G.targets || {}))
+      if (t.g === o && t.alive && t.label === "gunboat") {
+        t.hp -= dmg * 0.6;
+        hitmarker(false);
+        if (t.hp <= 0) destroyTarget(t);
+        return true;
+      }
+  return false;
+}
 function impact(h) {
+  if (G.mission.sea && h.object === G.groundMesh) {
+    puff(h.point.clone().setY(h.point.y + 0.3), T.smoke, R(0.5, 0.9), 0.7, 1.2);
+    return;
+  }
   const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new V3(0, 1, 0);
   const p = h.point.clone().addScaledVector(n, 0.02);
   puff(p, G.mission.ground === "sand" ? T.dust : T.smoke, 0.25, 0.5);
@@ -7051,7 +7708,7 @@ function fire() {
     const e = h.object.userData.enemy,
       dmg = w.pellets ? w.dmg * clamp(1.4 - h.distance / 25, 0.25, 1) : w.dmg;
     if (e && !e.dead) hitEnemy(e, h, dmg, w.head);
-    else if (i < 4) impact(h);
+    else if (!bulletTarget(h, dmg) && i < 4) impact(h);
   }
   if (w.pellets) P.pumpT = 0.5;
 }
@@ -7180,6 +7837,46 @@ function updateGrenades(dt) {
     }
   }
 }
+
+Object.assign(CHAR, {
+  MANTA: { n: "LT. ROOK · MANTA", c: "#6fb7ff", p: 1.1, r: 1.02, f: 1 },
+  TRIDENT: { n: "CMDR. KANE", c: "#9ab0c0", p: 0.5, r: 0.9 },
+  HARPOON: { n: "HARPOON", c: "#7fd6e0", p: 0.6, r: 1.0 },
+});
+DOSSIER.push(
+  {
+    k: "MANTA",
+    name: "LT. SANA ROOK",
+    call: '"MANTA"',
+    role: "Navy submariner · Act III",
+    age: "34",
+    origin: "Karachi, Pakistan",
+    bio: [
+      "Grew up on the Karachi waterfront, daughter of a lighthouse keeper. Joined the navy at eighteen and qualified on submarines before she was twenty-five.",
+      "Commanded the coalition's only mini-sub detachment in the Gulf of Sahel. When Noor needed someone who could think like a submarine captain, Rook was the only name on the list.",
+      "Lends Karim her mini-sub for Kraken Rock — and spends the whole mission on the radio sounding like she wants it back.",
+    ],
+    traits: "Precise, warm, allergic to waste. Talks to her boat like it can hear her.",
+    missions: "Missions 9–10",
+    quote: "Deep is safe. Quiet is safer. Fast is for people who don't plan.",
+  },
+  {
+    k: "TRIDENT",
+    name: "CMDR. IDRIS KANE",
+    call: '"TRIDENT"',
+    role: "Captain of the S-41 Kraken · Act III",
+    age: "52",
+    origin: "Unknown — three passports",
+    bio: [
+      "A former navy submarine commander dismissed after selling sonar codes to a private buyer. He has captained boats for smugglers, militias and governments ever since.",
+      "Meridian Maritime bought him with the Kraken: an old diesel hunter-killer from a scrapyard navy, refitted with Black Meridian money.",
+      "His orders were simple: deliver the Forge rockets to the Kharzan City waterfront on the morning of the accord.",
+    ],
+    traits: "Patient, cold, theatrical on the radio. Believes every war is just a contract with a deadline.",
+    missions: "Missions 9–10",
+    quote: "Everyone above the surface is in a hurry. That is why they lose.",
+  },
+);
 
 // ---------------- INTEL FILES ----------------
 // One hidden document per mission, usually on a table inside an enterable house.
@@ -7339,13 +8036,379 @@ function renderIntelArchive() {
   $("igrid").innerHTML =
     INTEL.map((d, i) =>
       f[i]
-        ? `<div class="dcard" data-i="${i}" style="--c:#d9b45a"><b>0${i + 1} · ${d.title}</b><small>${d.from}</small><div class="more">${d.text.map((t) => `<p>${t}</p>`).join("")}</div></div>`
-        : `<div class="dcard locked" style="--c:#555"><b>0${i + 1} · ???</b><small>Not recovered — search the houses in ${MISSIONS[i].name}</small></div>`,
+        ? `<div class="dcard" data-i="${i}" style="--c:#d9b45a"><b>${String(i + 1).padStart(2, "0")} · ${d.title}</b><small>${d.from}</small><div class="more">${d.text.map((t) => `<p>${t}</p>`).join("")}</div></div>`
+        : `<div class="dcard locked" style="--c:#555"><b>${String(i + 1).padStart(2, "0")} · ???</b><small>Not recovered — search the houses in ${MISSIONS[i].name}</small></div>`,
     ).join("") +
     (Object.keys(f).length === INTEL.length
-      ? `<div class="dcard on" style="--c:#c0392b"><b>SECRET FILE</b><div class="more"><p>${SECRET_FILE}</p></div></div>`
+      ? `<div class="dcard on" style="--c:#c0392b"><b>SECRET FILE</b><div class="more"><p>${FINAL_SECRET}</p></div></div>`
       : "");
   $("icount").textContent = `${Object.keys(f).length} / ${INTEL.length} RECOVERED`;
+}
+
+INTEL.push(
+  {
+    title: "HARBINGER FUEL LOG",
+    from: "Found on the Harbinger platform · clipboard",
+    text: [
+      "Diesel, 140 tonnes, to S-41. Signed for by Cmdr. I. Kane. Paid from account 7731.",
+      "Next window: Kraken Rock, Pen 2. Tide at 0130. No lights on the approach.",
+      'Someone has written underneath: "Last job. After this I disappear."',
+    ],
+  },
+  {
+    title: "KANE'S SAILING ORDERS",
+    from: "Found at Kraken Rock · sealed envelope",
+    text: [
+      "Cargo: 18 units, Forge pattern. Target: waterfront, accord ceremony, 0700.",
+      "On completion proceed to rendezvous Point Ash. Payment on arrival.",
+      "Orders issued by: the Board. Not Meridian. Not Brandt. The Board.",
+    ],
+  },
+);
+const ACT3_EPILOGUE =
+  "Task Force Ironclad was stood down for the second time. Manta got her boat back with one torpedo still aboard and a long list of complaints. Karim went home to Chattogram for a month and watched the cargo ships come in at dawn, the way he had as a boy.";
+const FINAL_SECRET =
+  "CLASSIFIED — ADDENDUM II. Kane never named the Board. But the sailing orders were printed on paper from a hotel in a neutral capital, and the hotel's guest list for that week included a retired coalition general, two shipping magnates and a woman registered under the name M. Devereux — six weeks after Silk was declared dead at the Forge. Noor added the list to the IRONCLAD folder. It is getting thicker.";
+
+// ---------------- SEA: ocean surface, underwater, boats & submarine ----------------
+// Gerstner waves: [dirX, dirZ, wavelength, amplitude, steepness]. The same set drives the GPU surface
+// and waveH() on the CPU, so boats ride the waves you see.
+const WAVES = [
+  [1, 0.25, 42, 0.42, 0.55],
+  [0.6, -0.8, 23, 0.26, 0.5],
+  [-0.35, 0.94, 12, 0.13, 0.45],
+  [0.85, 0.5, 6.5, 0.06, 0.35],
+].map(([x, z, L, A, Q]) => {
+  const n = Math.hypot(x, z),
+    k = (2 * Math.PI) / L;
+  return { dx: x / n, dz: z / n, k, c: Math.sqrt(9.8 / k), A, Q };
+});
+function waveH(x, z) {
+  const t = WIND.value;
+  let h = 0;
+  for (const w of WAVES) h += w.A * Math.sin(w.k * (w.dx * x + w.dz * z - w.c * t));
+  return h;
+}
+function makeOcean(night) {
+  const g = new THREE.PlaneGeometry(1400, 1400, 280, 280);
+  g.rotateX(-Math.PI / 2);
+  const m = new THREE.MeshPhysicalMaterial({
+    color: night ? "#06202a" : "#0c4252",
+    roughness: 0.1,
+    metalness: 0,
+    clearcoat: 1,
+    clearcoatRoughness: 0.06,
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+  });
+  let wv = "",
+    nv = "";
+  for (const w of WAVES) {
+    const f = `(${w.k.toFixed(4)} * (dot(vec2(${w.dx.toFixed(4)}, ${w.dz.toFixed(4)}), position.xz) - ${w.c.toFixed(4)} * uTime))`;
+    wv += `gD += vec3(${(w.Q * w.A * w.dx).toFixed(4)} * cos(${f}), ${w.A.toFixed(4)} * sin(${f}), ${(w.Q * w.A * w.dz).toFixed(4)} * cos(${f}));\n`;
+    nv += `gS += vec2(${(w.A * w.k * w.dx).toFixed(4)}, ${(w.A * w.k * w.dz).toFixed(4)}) * cos(${f});\n`;
+  }
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = WIND;
+    sh.vertexShader = ("uniform float uTime;\nvarying float vH;\n" + sh.vertexShader)
+      .replace(
+        "#include <beginnormal_vertex>",
+        `vec2 gS = vec2(0.0);\n${nv}vec3 objectNormal = normalize(vec3(-gS.x, 1.0, -gS.y));`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `vec3 gD = vec3(0.0);\n${wv}vec3 transformed = position + gD;\nvH = gD.y;`,
+      );
+    // white foam on the crests, a little brighter where the slope breaks
+    sh.fragmentShader = ("varying float vH;\n" + sh.fragmentShader).replace(
+      "#include <color_fragment>",
+      `#include <color_fragment>
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.92, 0.95), smoothstep(0.42, 0.85, vH) * 0.55);
+      diffuseColor.rgb += vec3(0.0, 0.05, 0.05) * smoothstep(-0.2, 0.6, vH);`,
+    );
+  };
+  m.customProgramCacheKey = () => "ocean";
+  const o = new THREE.Mesh(g, m);
+  o.receiveShadow = true;
+  return o;
+}
+// above / below the surface: fog, grade and hearing all change when the camera dips under
+const SEA = { under: false };
+function updateUnderwater() {
+  if (!G.mission || !G.mission.sea || !G.scene) return;
+  const under = camera.position.y < waveH(camera.position.x, camera.position.z) - 0.05;
+  if (under === SEA.under) return;
+  SEA.under = under;
+  const f = G.scene.fog,
+    u = gradePass.uniforms;
+  if (under) {
+    SEA.fog = [f.color.getHex(), f.density];
+    SEA.tint = u.tint.value.clone();
+    SEA.bg = G.scene.background;
+    G.scene.background = f.color;
+    f.color.set(G.mission.time === "night" ? 0x07303a : 0x0a3d4c);
+    f.density = 0.055;
+    u.tint.value.set(0.7, 1.0, 1.08);
+  } else {
+    f.color.setHex(SEA.fog[0]);
+    f.density = SEA.fog[1];
+    u.tint.value.copy(SEA.tint);
+    G.scene.background = SEA.bg;
+  }
+  G.underwater = under;
+}
+
+// ---- patrol boat (also used, retinted, for enemy gunboats) ----
+function makeBoatModel(enemy = false) {
+  const g = new THREE.Group(),
+    [b, c] = vparts(g),
+    hullM = paintMat(enemy ? "#2b2f33" : "#4a5560"),
+    deck = mat("#3a3c3a", 0.85),
+    dark = mat("#151515", 0.85),
+    metal = mat("#3a3b3a", 0.4, 0.8),
+    glass = new THREE.MeshPhysicalMaterial({ color: "#2a3a44", roughness: 0.05, metalness: 0.4 });
+  // V-hull from an extruded cross-section, tapered to a bow
+  const sh = new THREE.Shape();
+  sh.moveTo(0, -0.2);
+  sh.lineTo(1.25, 0.35);
+  sh.lineTo(1.3, 1.1);
+  sh.lineTo(-1.3, 1.1);
+  sh.lineTo(-1.25, 0.35);
+  sh.closePath();
+  const hg = new THREE.ExtrudeGeometry(sh, { depth: 7.5, bevelEnabled: false });
+  hg.translate(0, 0, -3.9);
+  const ps = hg.attributes.position;
+  for (let i = 0; i < ps.count; i++) {
+    const z = ps.getZ(i);
+    if (z > 1.5) {
+      const k = 1 - ((z - 1.5) / 2.1) * 0.85; // narrow toward the bow
+      ps.setX(i, ps.getX(i) * k);
+      ps.setY(i, ps.getY(i) + (z - 1.5) * 0.12);
+    }
+  }
+  hg.computeVertexNormals();
+  const hull = new THREE.Mesh(hg, hullM);
+  hull.castShadow = hull.receiveShadow = true;
+  g.add(hull);
+  b(2.3, 0.08, 6.2, 0, 1.12, -0.5, deck);
+  b(1.8, 1.0, 1.8, 0, 1.65, -0.6, hullM); // wheelhouse
+  b(1.7, 0.5, 0.05, 0, 2.0, 0.32, glass, -0.35);
+  b(1.9, 0.08, 2.0, 0, 2.18, -0.65, deck);
+  c(0.03, 0.03, 1.4, 0.6, 2.9, -1.1, metal, "y", 6); // radar mast
+  b(0.8, 0.06, 0.12, 0.6, 3.5, -1.1, dark);
+  for (const sx of [-1.1, 1.1]) {
+    b(0.05, 0.45, 5.6, sx, 1.4, -0.4, metal); // rails
+    b(0.4, 0.8, 0.3, sx * 0.4, 1.2, -4.0, dark); // outboards
+  }
+  decalPlane(g, stencil(enemy ? "MM-7" : "IC · 31"), 1.2, 0.28, 1.27, 0.75, 0.6, 0, Math.PI / 2);
+  c(0.04, 0.04, 0.5, 0, 1.4, 2.2, metal, "y");
+  const gun = subGroup(g, 0, 1.7, 2.2),
+    [gb, gc] = vparts(gun);
+  gb(0.14, 0.18, 0.7, 0, 0.05, 0.1, metal);
+  gc(0.03, 0.03, 0.9, 0, 0.08, 0.85, metal, "z");
+  gb(0.5, 0.35, 0.04, 0, 0.05, 0.3, hullM);
+  const muzzle = subGroup(gun, 0, 0.08, 1.35);
+  return { g, wheels: [], gun, muzzle };
+}
+// ---- mini-submarine ----
+function makeSubModel() {
+  const g = new THREE.Group(),
+    [b, c] = vparts(g),
+    hull = paintMat("#2c3438"),
+    dark = mat("#121414", 0.8),
+    glow = lampMat("#9fe6ff", 1.6);
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.95, 5.2, 8, 20).rotateX(Math.PI / 2), hull);
+  body.position.y = 0.95;
+  body.castShadow = true;
+  g.add(body);
+  b(0.9, 0.9, 1.8, 0, 2.0, 0.4, hull); // sail
+  b(0.12, 0.8, 1.2, 0, 2.6, 0.2, hull);
+  c(0.06, 0.06, 1.0, 0.2, 2.9, 0.6, dark, "y", 8); // periscope
+  for (const sx of [-1, 1]) {
+    b(1.2, 0.08, 0.6, sx * 1.0, 1.0, -2.7, hull); // dive planes
+    b(0.6, 0.06, 0.5, sx * 1.1, 1.9, 0.6, hull);
+  }
+  b(0.08, 1.4, 0.6, 0, 1.0, -3.2, hull); // rudder
+  c(0.55, 0.55, 0.5, 0, 0.95, -3.55, dark, "z", 18); // shrouded propeller
+  const port = new THREE.Mesh(new THREE.CircleGeometry(0.35, 20), glow);
+  port.position.set(0, 1.05, 3.55);
+  g.add(port);
+  // headlight for the dark water
+  const lamp = new THREE.SpotLight(0xcfefff, 0, 45, 0.5, 0.6, 1.4);
+  lamp.position.set(0, 1.0, 3.4);
+  lamp.target.position.set(0, 0.6, 12);
+  g.add(lamp, lamp.target);
+  const muzzle = subGroup(g, 0, 0.6, 3.6);
+  return { g, wheels: [], muzzle, lamp };
+}
+
+// boat & sub movement: planar driving on the water, the sub can also change depth
+function updateWaterCraft(v, dt, k, thr, st) {
+  const sub = v.type === "sub",
+    max = sub ? 10 : 22,
+    acc = sub ? 4 : 9;
+  if (thr) v.speed += thr * acc * dt;
+  else v.speed *= 1 - Math.min(1, 0.7 * dt);
+  v.speed = clamp(v.speed, -max * 0.35, max);
+  v.heading += st * (sub ? 0.6 : 1.0) * dt * clamp(Math.abs(v.speed) / 4, 0.25, 1) * Math.sign(v.speed || 1);
+  v.pos.x += Math.sin(v.heading) * v.speed * dt;
+  v.pos.z += Math.cos(v.heading) * v.speed * dt;
+  const surf = waveH(v.pos.x, v.pos.z);
+  if (sub) {
+    const up = (k.Space || k.ShiftLeft ? 1 : 0) - (k.KeyC || k.ControlLeft ? 1 : 0);
+    v.depthV += (up * 3 - v.depthV) * Math.min(1, dt * 2);
+    v.pos.y = clamp(v.pos.y + v.depthV * dt, -20, surf - 0.7);
+    if (v.pos.y > surf - 1.2) v.pos.y += (surf - 0.7 - v.pos.y) * Math.min(1, dt * 3); // ride the swell when surfaced
+    v.lamp.intensity = v.pos.y < -2 && P.vehicle === v ? 400 : 0;
+  } else v.pos.y = surf - 0.25;
+  collide(v.pos, v.def.r, v.pos.y - (sub ? 0 : 1), v);
+  // pitch and roll from the wave slope under the hull
+  const fx = Math.sin(v.heading),
+    fz = Math.cos(v.heading),
+    front = waveH(v.pos.x + fx * 3, v.pos.z + fz * 3),
+    back = waveH(v.pos.x - fx * 3, v.pos.z - fz * 3),
+    left = waveH(v.pos.x + fz * 1.2, v.pos.z - fx * 1.2),
+    right = waveH(v.pos.x - fz * 1.2, v.pos.z + fx * 1.2),
+    surfaced = !sub || v.pos.y > surf - 1.3;
+  const pitch = surfaced ? -Math.atan2(front - back, 6) - (sub ? 0 : v.speed * 0.006) : -v.depthV * 0.08,
+    roll = surfaced ? Math.atan2(left - right, 2.4) - st * Math.abs(v.speed) * 0.012 : -st * 0.1;
+  v.g.rotation.x += (pitch - v.g.rotation.x) * Math.min(1, dt * 4);
+  v.g.rotation.z += (roll - v.g.rotation.z) * Math.min(1, dt * 4);
+  // wake foam behind a boat, bubbles behind a diving sub
+  if (Math.abs(v.speed) > 3 && Math.random() < dt * 18) {
+    const p = v.pos.clone().add(_v.set(-fx * 3.8 + R(-0.6, 0.6), 0, -fz * 3.8 + R(-0.6, 0.6)));
+    if (sub && !surfaced) puff(p.setY(v.pos.y + 0.9), T.smoke, R(0.2, 0.4), 1.6, 1.5);
+    else puff(p.setY(surf + 0.15), T.smoke, R(0.8, 1.6), 1.8, 0.05);
+  }
+}
+
+// ---- torpedo: runs straight at the sub's depth, explodes on contact or after its run ----
+function fireTorpedo(v) {
+  const m = v.muzzle.getWorldPosition(new V3()),
+    dir = new V3(Math.sin(v.heading), 0, Math.cos(v.heading)),
+    me = new THREE.Mesh(
+      geo("torp", () => new THREE.CapsuleGeometry(0.16, 1.6, 4, 10).rotateX(Math.PI / 2)),
+      mat("#4a5052", 0.4, 0.7),
+    );
+  me.position.copy(m);
+  me.lookAt(m.clone().add(dir));
+  G.scene.add(me);
+  SND.rocket();
+  let life = 7,
+    bub = 0;
+  G.updaters.push((dt) => {
+    if (!me.parent) return;
+    life -= dt;
+    me.position.addScaledVector(dir, 26 * dt);
+    if ((bub -= dt) <= 0) {
+      bub = 0.05;
+      puff(me.position.clone(), T.smoke, 0.25, 1.2, 1.2);
+    }
+    const p = me.position,
+      hitT = Object.values(G.targets).some(
+        (t) => t.alive && t.g.visible && Math.hypot(t.g.position.x - p.x, t.g.position.z - p.z) < t.r + 1,
+      ),
+      hitWall = G.colliders.some(
+        (b) =>
+          p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z && p.y < b.max.y && p.y > b.min.y,
+      );
+    if (life <= 0 || hitT || hitWall) {
+      G.scene.remove(me);
+      explode(p.clone(), false, true);
+      puff(p.clone().setY(waveH(p.x, p.z) + 0.5), T.smoke, 6, 2.5, 3); // water column
+    }
+  });
+}
+
+// ---- war going on around you: jets overhead, artillery glow on the horizon, AA tracers at night ----
+function warAmbience(M) {
+  let jetT = R(8, 18),
+    flashT = R(2, 5);
+  const night = M.time === "night" || M.time === "dusk";
+  G.updaters.push((dt) => {
+    if (G.state !== "playing" && G.state !== "cutscene") return;
+    if ((jetT -= dt) <= 0) {
+      jetT = R(25, 45);
+      flyover();
+    }
+    if ((flashT -= dt) <= 0) {
+      flashT = R(2.5, 6);
+      const a = R(0, 6.28),
+        r = R(260, 420),
+        p = new V3(camera.position.x + Math.cos(a) * r, R(4, 30), camera.position.z + Math.sin(a) * r);
+      const s = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: T.flash,
+          color: 0xffb070,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          fog: false,
+        }),
+      );
+      s.position.copy(p);
+      const size = R(40, 90);
+      addFX(s, R(0.4, 0.9), (f, k) => {
+        s.scale.setScalar(size * (0.6 + k));
+        s.material.opacity = (1 - k) * (night ? 0.9 : 0.35);
+      });
+      if (night && rnd() < 0.5)
+        for (let i = 0; i < 6; i++) {
+          const from = p.clone().setY(0),
+            to = from.clone().add(new V3(R(-40, 40), R(120, 220), R(-40, 40)));
+          setTimeout(() => G.scene && tracer(from, to), i * 120);
+        }
+    }
+  });
+}
+function flyover() {
+  const g = new THREE.Group(),
+    body = mat("#59606a", 0.5, 0.6);
+  const f = new THREE.Mesh(new THREE.ConeGeometry(0.7, 9, 10).rotateX(Math.PI / 2), body);
+  g.add(f);
+  const w = new THREE.Mesh(new THREE.BoxGeometry(8, 0.12, 2.4), body);
+  w.position.z = -1;
+  g.add(w);
+  const t = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.8, 1.4), body);
+  t.position.set(0, 0.9, -3.6);
+  g.add(t);
+  const burn = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: T.fire, blending: THREE.AdditiveBlending, depthWrite: false }),
+  );
+  burn.position.z = -4.8;
+  burn.scale.setScalar(2.2);
+  g.add(burn);
+  const a = R(0, 6.28),
+    c = camera.position,
+    start = new V3(c.x + Math.cos(a) * 700, R(90, 140), c.z + Math.sin(a) * 700),
+    end = new V3(c.x - Math.cos(a) * 700, start.y, c.z - Math.sin(a) * 700);
+  const wing = new V3(-Math.sin(a) * 18, 0, Math.cos(a) * 18);
+  const pair = [g, g.clone()];
+  pair.forEach((j, i) => {
+    j.position.copy(start).addScaledVector(wing, i);
+    j.lookAt(end.clone().addScaledVector(wing, i));
+    addFX(j, 7, (fx, k) => (j.position.lerpVectors(start, end, k).addScaledVector(wing, i).y += i * 6), true);
+  });
+  // engine roar swelling as they pass overhead
+  if (AC) {
+    const out = route(null, 0.5);
+    const s = AC.createBufferSource(),
+      fl = AC.createBiquadFilter(),
+      gn = AC.createGain(),
+      t0 = AC.currentTime;
+    s.buffer = noiseBuf;
+    s.loop = true;
+    fl.type = "lowpass";
+    fl.frequency.setValueAtTime(300, t0);
+    fl.frequency.linearRampToValueAtTime(2500, t0 + 3.5);
+    fl.frequency.linearRampToValueAtTime(250, t0 + 7);
+    gn.gain.setValueAtTime(0.0001, t0);
+    gn.gain.exponentialRampToValueAtTime(0.5, t0 + 3.4);
+    gn.gain.exponentialRampToValueAtTime(0.0001, t0 + 7);
+    s.connect(fl).connect(gn).connect(out);
+    s.start(t0);
+    s.stop(t0 + 7.1);
+  }
 }
 
 // ---------------- VEHICLES ----------------
@@ -7373,6 +8436,22 @@ const VDEF = {
     camD: 11,
     camH: 3.4,
     help: "W/S drive · A/D steer · SPACE brake · LMB 30mm autocannon · RMB anti-tank missile · E exit",
+  },
+  boat: {
+    name: "SEA WOLF PATROL BOAT",
+    armor: 0.4,
+    r: 2.4,
+    camD: 10,
+    camH: 3,
+    help: "W/S throttle · A/D steer · LMB machine gun · RMB rocket · E leave the boat",
+  },
+  sub: {
+    name: "MANTA MINI-SUB",
+    armor: 0.35,
+    r: 2.2,
+    camD: 9,
+    camH: 2.4,
+    help: "W/S throttle · A/D steer · C dive · SPACE rise · LMB torpedo · RMB sonar ping · E exit (surface first)",
   },
   heli: {
     name: "HORNET GUNSHIP",
@@ -7522,7 +8601,14 @@ function contactShadow() {
     m,
   );
 }
-const FOOTPRINT = { jeep: [2.7, 4.9], tank: [4.6, 7.8], heli: [3.6, 9.5], apc: [3.6, 8.2] };
+const FOOTPRINT = {
+  jeep: [2.7, 4.9],
+  tank: [4.6, 7.8],
+  heli: [3.6, 9.5],
+  apc: [3.6, 8.2],
+  boat: [2.8, 8],
+  sub: [2.2, 7.5],
+};
 const lampMat = (c, i = 2) =>
   new THREE.MeshStandardMaterial({ color: "#fff", emissive: c, emissiveIntensity: i });
 
@@ -7934,7 +9020,11 @@ class Vehicle {
           ? makeTank()
           : type === "apc"
             ? makeAPC()
-            : makeHeliModel(),
+            : type === "boat"
+              ? makeBoatModel()
+              : type === "sub"
+                ? makeSubModel()
+                : makeHeliModel(),
     );
     Object.assign(this, {
       type,
@@ -7951,10 +9041,13 @@ class Vehicle {
       rotor: 0,
       turretYaw: 0,
       side: false,
+      depthV: 0,
+      water: type === "boat" || type === "sub",
     });
     this.g.rotation.order = "YXZ";
     G.scene.add(this.g);
     this.blob = contactShadow();
+    this.blob.visible = !this.water;
     G.scene.add(this.blob);
     this.sync();
   }
@@ -8001,6 +9094,13 @@ class Vehicle {
     const k = P.vehicle === this && this.alive ? keys : {},
       thr = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0),
       st = (k.KeyA ? 1 : 0) - (k.KeyD ? 1 : 0);
+    if (this.water) {
+      if (this.alive) updateWaterCraft(this, dt, k, thr, st);
+      else this.pos.y = Math.max(-6, this.pos.y - dt * 0.4); // wreck sinks
+      this.g.position.copy(this.pos);
+      this.g.rotation.y = this.heading;
+      return;
+    }
     if (this.type !== "heli") {
       const tank = this.type === "tank",
         apc = this.type === "apc",
@@ -8151,6 +9251,10 @@ function enterVehicle(v) {
 function exitVehicle(force) {
   const v = P.vehicle;
   if (!v) return;
+  if (!force && v.type === "sub" && v.pos.y < waveH(v.pos.x, v.pos.z) - 1.5) {
+    notice("SURFACE FIRST (SPACE)");
+    return;
+  }
   if (!force && v.type === "heli" && v.pos.y - groundAt(v.pos.x, v.pos.z, v.pos.y, 1.5) > 3) {
     notice("LAND FIRST");
     return;
@@ -8192,7 +9296,7 @@ function vehicleMG(muzzle, dmg) {
   if (!h) return;
   const e = h.object.userData.enemy;
   if (e && !e.dead) hitEnemy(e, h, dmg, 2);
-  else impact(h);
+  else if (!bulletTarget(h, dmg)) impact(h);
 }
 function fireShell(muzzle, speed, rocket) {
   const m = muzzle.getWorldPosition(new V3()),
@@ -8242,12 +9346,15 @@ function updateDriving(dt) {
   v.cd2 -= dt;
   G.aimPt = vehicleAim();
   if (v.alive) {
-    if (v.type === "jeep" || v.type === "apc") v.gun.lookAt(G.aimPt);
+    if (v.type === "jeep" || v.type === "apc" || v.type === "boat") v.gun.lookAt(G.aimPt);
     if (v.type === "heli") v.chin.lookAt(G.aimPt);
     if (mouse.left && v.cd <= 0) {
       if (v.type === "tank") {
         v.cd = 2.4;
         fireShell(v.muzzle, 170, false);
+      } else if (v.type === "sub") {
+        v.cd = 2.2;
+        fireTorpedo(v);
       } else if (v.type === "apc") {
         v.cd = 0.24; // 30 mm: slower than the MG, hits much harder
         vehicleMG(v.muzzle, 80);
@@ -8261,9 +9368,14 @@ function updateDriving(dt) {
       if (v.type === "tank") {
         v.cd2 = 0.1;
         vehicleMG(v.muzzle2, 34);
-      } else if (v.type === "apc") {
-        v.cd2 = 3;
+      } else if (v.type === "apc" || v.type === "boat") {
+        v.cd2 = v.type === "boat" ? 1.5 : 3;
         fireShell(v.muzzle, 120, true);
+      } else if (v.type === "sub") {
+        v.cd2 = 8;
+        G.droneT = Math.max(G.droneT || 0, 8); // sonar ping paints every contact on the radar
+        tone(1200, 1150, 1.6, 0.18, "sine");
+        notice("SONAR PING");
       } else if (v.type === "heli") {
         v.cd2 = 0.4;
         v.side = !v.side;
@@ -8289,7 +9401,10 @@ function vehicleCamera() {
     fy = Math.sin(P.pitch),
     fz = -Math.cos(P.yaw) * cp,
     d = v.def.camD;
-  camera.position.set(t.x - fx * d, Math.max(0.6, t.y - fy * d), t.z - fz * d);
+  camera.position.set(t.x - fx * d, Math.max(v.type === "sub" ? -22 : 0.6, t.y - fy * d), t.z - fz * d);
+  // a dived sub keeps the chase camera under the surface too, so you see the hull and not black water
+  if (v.type === "sub" && v.pos.y < waveH(v.pos.x, v.pos.z) - 1.2)
+    camera.position.y = Math.min(camera.position.y, waveH(camera.position.x, camera.position.z) - 0.4);
   camera.rotation.set(P.pitch, P.yaw, 0);
   if (G.shake > 0) {
     camera.position.x += R(-1, 1) * G.shake * 0.15;
@@ -8330,7 +9445,10 @@ function updatePlayer(dt) {
   if (keys.KeyD) fx += 1;
   P.crouch = !!(keys.KeyC || keys.ControlLeft);
   P.sprint = !!keys.ShiftLeft && fz < 0 && !P.crouch && P.ads < 0.3 && P.reloading <= 0 && !mouse.left;
-  let speed = P.crouch ? 2.3 : P.sprint ? 7.2 : 4.5;
+  // in the sea, at water level and not standing on a deck: swimming
+  P.swim = !!(G.mission.sea && P.pos.y < 0.1);
+  if (P.swim) P.sprint = false;
+  let speed = P.swim ? 2.2 : P.crouch ? 2.3 : P.sprint ? 7.2 : 4.5;
   speed *= (1 - P.ads * 0.45) * (WEAP[P.cur].slow || 1);
   const len = Math.hypot(fx, fz);
   if (len) {
@@ -8360,7 +9478,7 @@ function updatePlayer(dt) {
     P.onGround = true;
   } else if (P.pos.y > g + 0.05) P.onGround = false;
   P.moving = len > 0 && Math.hypot(P.vel.x, P.vel.z) > 1;
-  P.eye += ((P.crouch ? 1.05 : 1.65) - P.eye) * Math.min(1, dt * 10);
+  P.eye += ((P.swim ? 0.3 + waveH(P.pos.x, P.pos.z) : P.crouch ? 1.05 : 1.65) - P.eye) * Math.min(1, dt * 10);
   if (P.moving && P.onGround) {
     P.bobT += dt * (P.sprint ? 13 : P.crouch ? 6 : 9);
     if (Math.sin(P.bobT) * Math.sin(P.bobT - dt * 9) < 0 && !P.crouch) SND.step(P.sprint);
@@ -8398,7 +9516,7 @@ function updateWeapon(dt) {
   const w = WEAP[P.cur],
     s = P.ammo[P.cur],
     vm = VM[P.cur];
-  for (const k in VM) VM[k].visible = k === P.cur && !(w.scope && P.ads > 0.75);
+  for (const k in VM) VM[k].visible = k === P.cur && !(w.scope && P.ads > 0.75) && !P.swim;
   if (w.scope && P.ads > 0.75 && !keys.ShiftLeft) {
     P.pitch += Math.sin(G.time * 1.3) * 0.00025;
     P.yaw += Math.cos(G.time * 0.9) * 0.0002;
@@ -8412,7 +9530,15 @@ function updateWeapon(dt) {
   }
   const adsT = mouse.right && P.reloading <= 0 && P.switching <= 0 ? 1 : 0;
   P.ads += (adsT - P.ads) * Math.min(1, dt * 12);
-  if (mouse.left && P.switching <= 0 && P.reloading <= 0 && P.fireCd <= 0 && (w.auto || !P.shotFired)) fire();
+  if (
+    mouse.left &&
+    !P.swim &&
+    P.switching <= 0 &&
+    P.reloading <= 0 &&
+    P.fireCd <= 0 &&
+    (w.auto || !P.shotFired)
+  )
+    fire();
   if (P.flashT > 0 && (P.flashT -= dt) <= 0) {
     vm.userData.flash.visible = false;
     G.worldFlash.intensity = 0;
@@ -8501,7 +9627,10 @@ function checkObjective(dt) {
   let done = false;
   switch (o.type) {
     case "reach":
-      done = !(o.onFoot && P.vehicle) && Math.hypot(P.pos.x - o.pos[0], P.pos.z - o.pos[1]) < o.r;
+      done =
+        !(o.onFoot && P.vehicle) &&
+        (o.minY == null || P.pos.y >= o.minY) &&
+        Math.hypot(P.pos.x - o.pos[0], P.pos.z - o.pos[1]) < o.r;
       break;
     case "destroy": {
       const left = o.ids.filter((id) => G.targets[id].alive).length;
@@ -8750,7 +9879,9 @@ function updateHUD() {
           ? v.rotor < 0.9
             ? `ENGINE ${Math.round((v.rotor / 0.9) * 100)}%`
             : `ALT ${Math.round(v.pos.y)}m`
-          : `${Math.round(Math.abs(v.speed) * 3.6)} km/h`;
+          : v.type === "sub"
+            ? `DEPTH ${Math.max(0, Math.round(-v.pos.y))}m · ${v.cd > 0 ? "LOADING" : "TORPEDO READY"}`
+            : `${Math.round(Math.abs(v.speed) * 3.6)} km/h`;
     $("gren").textContent = v.def.help;
   } else {
     $("wName").textContent = w.name;
@@ -8900,6 +10031,7 @@ function loadMission(idx, forMenu = false) {
     gt.userData.rough.repeat.set(80, 80);
   }
   gm.rotation.x = -Math.PI / 2;
+  if (M.sea) gm.position.y = -24; // the sand floor becomes the seabed
   gm.receiveShadow = true;
   scene.add(gm);
   const mc = { sand: "#b09068", dirt: "#5b5045", concrete: "#7b766d" }[M.ground];
@@ -8925,7 +10057,7 @@ function loadMission(idx, forMenu = false) {
         k = sm(150, 430, r);
       const ridge = 1 - Math.abs(fbm(x * 0.0045 + idx * 7, z * 0.0045)),
         hgt =
-          -0.6 +
+          (M.sea ? -24 : -0.6) +
           k *
             (ridge * ridge * amp +
               fbm(x * 0.02, z * 0.02) * 5 +
@@ -8946,6 +10078,12 @@ function loadMission(idx, forMenu = false) {
     scene.add(terr);
   }
   const L = makeLevel(scene);
+  L.night = M.time === "night";
+  let ocean = null;
+  if (M.sea) {
+    ocean = makeOcean(M.time === "night");
+    scene.add(ocean);
+  }
   M.build(L);
   L.finish();
   if (!forMenu) placeIntel(L, idx);
@@ -9088,7 +10226,8 @@ function loadMission(idx, forMenu = false) {
     intelPos: L.intelPos,
     sun,
     sunDir,
-    groundMesh: gm,
+    groundMesh: ocean || gm,
+    underwater: false,
     enemies: [],
     grenades: [],
     pickups: [],
@@ -9110,7 +10249,7 @@ function loadMission(idx, forMenu = false) {
     objIndex: 0,
   });
   L.enemies.forEach((e, i) =>
-    G.enemies.push(new Enemy(e.x, e.z, e.group, { rot: e.rot, boss: i === 0 ? M.boss : null })),
+    G.enemies.push(new Enemy(e.x, e.z, e.group, { rot: e.rot, y: e.y, boss: i === 0 ? M.boss : null })),
   );
   if (L.hostage) G.hostage = makeHostage(L.hostage[0], L.hostage[1]);
   for (const [t, x, z, r] of M.vehicles || []) G.vehicles.push(new Vehicle(t, x, z, r));
@@ -9118,6 +10257,8 @@ function loadMission(idx, forMenu = false) {
     G.allies.push(new Ally(k, M.start[0] + (i ? 3 : -3), M.start[1] + 3.5, i)),
   );
   barkT = 0;
+  SEA.under = false;
+  if (!forMenu && !M.alarm) warAmbience(M);
   engineStop();
   G.menuHero = null;
   if (forMenu) setupMenuHero();
@@ -9187,7 +10328,8 @@ const show = (id) => {
 function openBrief(i) {
   G.missionIdx = i;
   const M = MISSIONS[i];
-  $("bMeta").textContent = `MISSION 0${i + 1} · ${M.place.toUpperCase()} · ${M.clock}`;
+  $("bMeta").textContent =
+    `MISSION ${String(i + 1).padStart(2, "0")} · ${M.place.toUpperCase()} · ${M.clock}`;
   $("bName").textContent = M.name;
   $("bText").innerHTML =
     M.brief.map((p) => `<p>${p}</p>`).join("") +
@@ -9230,7 +10372,7 @@ function startPlay() {
     M.time === M.baseTime ? M.clock : { dawn: "05:40", noon: "12:30", dusk: "18:50", night: "02:15" }[M.time];
   typeIntro(intro, [M.name, M.place, `${clk} · SGT. RAFI KARIM · TASK FORCE IRONCLAD`]);
   startAmbience();
-  $("mName").textContent = `0${G.missionIdx + 1} · ${M.name}`;
+  $("mName").textContent = `${String(G.missionIdx + 1).padStart(2, "0")} · ${M.name}`;
   $("nv").classList.toggle("hidden", M.time !== "night");
   lock();
 }
@@ -9294,18 +10436,21 @@ function endMission(win) {
           ? "MISSION FAILED"
           : "KILLED IN ACTION";
       $("eTitle").style.color = win ? "var(--ok)" : "var(--bad)";
-      $("eMeta").textContent = `0${G.missionIdx + 1} · ${G.mission.name}`;
+      $("eMeta").textContent = `${String(G.missionIdx + 1).padStart(2, "0")} · ${G.mission.name}`;
       const acc = G.shots ? Math.round((G.hits / G.shots) * 100) : 0,
         t = Math.floor(G.time);
-      const last = G.missionIdx >= MISSIONS.length - 1;
+      const last = G.missionIdx >= MISSIONS.length - 1,
+        act2 = G.missionIdx === 7;
       const allIntel = Object.keys(intelFound()).length === INTEL.length;
+      const epi = last ? ACT3_EPILOGUE : act2 ? EPILOGUE : "";
       $("eStory").innerHTML = win
-        ? `<p class="story">${G.mission.outro}</p>${last ? `<p class="story">${EPILOGUE}</p>` : ""}` +
-          (last && allIntel ? `<p class="story secret">${SECRET_FILE}</p>` : "")
+        ? `<p class="story">${G.mission.outro}</p>${epi ? `<p class="story">${epi}</p>` : ""}` +
+          (act2 ? `<p class="story secret">${SECRET_FILE}</p>` : "") +
+          (last && allIntel ? `<p class="story secret">${FINAL_SECRET}</p>` : "")
         : G.failReason
           ? `<p class="story">${G.failReason}</p>`
           : '<p class="story">"Karim is down! I repeat — Karim is down!" — Capt. Noor, Overlord</p>';
-      if (win) speak("NARR", G.mission.outro + (last ? " " + EPILOGUE : ""));
+      if (win) speak("NARR", G.mission.outro + (epi ? " " + epi : ""));
       let medal = "";
       if (win) {
         const stars = missionStars(acc, ghost),
@@ -9806,9 +10951,9 @@ function renderCards() {
   $("cards").innerHTML = MISSIONS.map(
     (m, i) =>
       (i % 4 === 0
-        ? `<div class="act">${i ? "ACT II · THE TRAITOR" : "ACT I · THE JACKAL'S WAR"}</div>`
+        ? `<div class="act">${["ACT I · THE JACKAL'S WAR", "ACT II · THE TRAITOR", "ACT III · THE DEEP"][i / 4]}</div>`
         : "") +
-      `<div class="card" data-i="${i}"><b>0${i + 1} · ${m.name}</b><small>${m.place} · ${m.clock}</small>` +
+      `<div class="card" data-i="${i}"><b>${String(i + 1).padStart(2, "0")} · ${m.name}</b><small>${m.place} · ${m.clock}</small>` +
       (pr[i] ? `<em class="best">${starText(pr[i].stars)} · BEST ${pr[i].score}</em>` : "") +
       `</div>`,
   ).join("");
@@ -9846,6 +10991,7 @@ function loop() {
     }
     for (const v of G.vehicles) v.update(dt);
     if (P.vehicle) vehicleCamera();
+    if (G.mission.sea) updateUnderwater();
     updateShells(dt);
     for (const e of G.enemies) e.update(dt);
     G.hostage && G.hostage.update(dt);
@@ -9994,4 +11140,5 @@ window.__dbg = {
   explode,
   V3,
   houses: () => G.houses,
+  camera,
 };
