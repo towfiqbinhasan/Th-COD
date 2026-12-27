@@ -1180,3 +1180,240 @@ body.audio-on #menu .press {
     right: 16px;
   }
 }
+
+/* ---- credits / designer byline ---- */
+.byline {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: Oswald;
+  letter-spacing: 3px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.byline img {
+  width: 26px;
+}
+.credit {
+  position: fixed;
+  right: 18px;
+  bottom: 14px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--dim);
+  text-decoration: none;
+  font-family: Oswald;
+  letter-spacing: 2px;
+  font-size: 10px;
+}
+.credit img {
+  width: 42px;
+  filter: drop-shadow(0 0 8px rgba(40, 140, 255, 0.5));
+}
+.credit span {
+  display: flex;
+  flex-direction: column;
+}
+.credit b {
+  color: var(--txt);
+  font-size: 13px;
+}
+.credit i {
+  font-style: normal;
+  color: #4aa8ff;
+}
+.credit:hover b {
+  color: var(--acc);
+}
+body:has(#menu.hidden) .credit {
+  display: none;
+}
+.credits {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #333;
+}
+.credits img {
+  width: 64px;
+  filter: drop-shadow(0 0 10px rgba(40, 140, 255, 0.6));
+}
+.credits div {
+  display: flex;
+  flex-direction: column;
+  font-family: Oswald;
+  letter-spacing: 2px;
+}
+.credits small {
+  color: var(--dim);
+  font-size: 11px;
+}
+.credits b {
+  font-size: 20px;
+}
+.credits a {
+  color: #4aa8ff;
+}
+/* ---- online multiplayer ---- */
+#mp {
+  overflow-y: auto;
+}
+.mpbox {
+  max-width: 640px;
+  width: 100%;
+}
+.mpbox label {
+  display: block;
+  font-family: Oswald;
+  letter-spacing: 2px;
+  font-size: 13px;
+  color: var(--dim);
+  margin-bottom: 10px;
+}
+.mpbox input,
+#mpCode {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px;
+  background: #111;
+  border: 1px solid #444;
+  color: var(--txt);
+  font:
+    16px Rajdhani,
+    sans-serif;
+  user-select: text;
+}
+#mpCode {
+  display: inline-block;
+  width: 110px;
+  margin: 0;
+  text-transform: uppercase;
+  text-align: center;
+  letter-spacing: 4px;
+}
+.mpmsg {
+  min-height: 22px;
+  margin: 8px 0;
+}
+.mpwho {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-bottom: 12px;
+}
+.mpwho b {
+  font-family: Oswald;
+  font-size: 22px;
+  letter-spacing: 2px;
+  color: var(--acc);
+}
+.mpwho small {
+  flex: 1;
+  color: var(--dim);
+}
+.mpwho .btn {
+  padding: 6px 14px;
+  font-size: 13px;
+}
+#mpRooms .room {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid #333;
+  margin-bottom: 6px;
+}
+#mpRooms .room b {
+  font-family: Oswald;
+  letter-spacing: 3px;
+  color: var(--acc);
+}
+#mpRooms .room span {
+  flex: 1;
+  color: var(--dim);
+}
+#mpRooms .btn {
+  padding: 6px 16px;
+  font-size: 14px;
+}
+#kfeed {
+  position: absolute;
+  top: 70px;
+  right: 24px;
+  text-align: right;
+  font-size: 15px;
+}
+#kfeed div {
+  background: rgba(0, 0, 0, 0.45);
+  padding: 3px 10px;
+  margin-bottom: 4px;
+}
+#kfeed div.me {
+  border-right: 3px solid var(--acc);
+}
+#kfeed b {
+  color: #ffb35a;
+}
+#sboard {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  min-width: 340px;
+  background: rgba(10, 12, 14, 0.85);
+  border: 1px solid #333;
+  padding: 16px 20px;
+}
+#sboard h3,
+#eStats h3 {
+  font-family: Oswald;
+  letter-spacing: 3px;
+  font-size: 14px;
+  color: var(--dim);
+  margin-bottom: 8px;
+}
+#sboard table,
+#eStats table {
+  width: 100%;
+  border-collapse: collapse;
+}
+#sboard td,
+#sboard th,
+#eStats td,
+#eStats th {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid #222;
+}
+#sboard tr.me td,
+#eStats tr.me td {
+  color: var(--acc);
+}
+#mpDead {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: radial-gradient(transparent 30%, rgba(120, 0, 0, 0.45));
+  font-family: Oswald;
+  letter-spacing: 4px;
+}
+#mpDead b {
+  font-size: 34px;
+  color: var(--bad);
+}
+.byline img,
+.credit img,
+.credits img {
+  border-radius: 50%;
+}

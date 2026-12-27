@@ -9,6 +9,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="src/style.css" />
+    <link rel="icon" href="assets/th-logo.png" />
     <script type="importmap">
       {
         "imports": {
@@ -25,6 +26,7 @@
       <div class="lbar"><div id="lfill"></div></div>
       <div id="lmsg">LOADING ASSETS · 0%</div>
       <div class="tip">Tip: hold <b>Shift</b> while scoped to steady your breath.</div>
+      <div class="byline"><img src="assets/th-logo.png" alt="" />DESIGNED BY MD. TOWFIQ BIN HASAN</div>
     </div>
 
     <div id="menu" class="overlay">
@@ -34,7 +36,8 @@
       <div class="cards" id="cards"></div>
       <div class="row">
         <button class="btn ghost" id="openDossier">CHARACTER DOSSIERS</button
-        ><button class="btn ghost" id="openIntel">INTEL FILES</button>
+        ><button class="btn ghost" id="openIntel">INTEL FILES</button
+        ><button class="btn" id="openMP">ONLINE MULTIPLAYER</button>
       </div>
       <div class="row diff" id="diff">
         <span style="font-family: Oswald; letter-spacing: 3px; color: var(--dim)">DIFFICULTY</span>
@@ -62,6 +65,45 @@
         <b>F</b> flashlight · <b>V</b> inspect weapon · <b>4</b> recon drone (5 kills) · <b>5</b> artillery
         (10 kills) · <b>Esc</b> pause
       </div>
+    </div>
+
+    <a class="credit" href="https://towfiqbinhasan.com" target="_blank" rel="noopener"
+      ><img src="assets/th-logo.png" alt="TH logo" /><span
+        >GAME DESIGNED BY<b>MD. TOWFIQ BIN HASAN</b><i>towfiqbinhasan.com</i></span
+      ></a
+    >
+
+    <div id="mp" class="overlay hidden">
+      <h2>ONLINE MULTIPLAYER</h2>
+      <div class="sub" style="margin: 0">FREE-FOR-ALL · UP TO 8 PLAYERS · FIRST TO 20 KILLS</div>
+      <div id="mpMsg" class="mpmsg"></div>
+      <div id="mpAuth" class="panel mpbox hidden">
+        <label
+          >CALLSIGN <small>(new accounts)</small><input id="mpName" maxlength="16" placeholder="GHOST"
+        /></label>
+        <label>EMAIL<input id="mpEmail" type="email" autocomplete="email" /></label>
+        <label>PASSWORD<input id="mpPass" type="password" autocomplete="current-password" /></label>
+        <div class="row">
+          <button class="btn" id="mpLogin">LOG IN</button
+          ><button class="btn ghost" id="mpSignup">CREATE ACCOUNT</button>
+        </div>
+      </div>
+      <div id="mpLobby" class="panel mpbox hidden">
+        <div class="mpwho">
+          <b id="mpWho"></b><small id="mpStats"></small><button class="btn ghost" id="mpOut">LOG OUT</button>
+        </div>
+        <div class="meta">CHOOSE A MAP</div>
+        <div class="row diff" id="mpMaps"></div>
+        <div class="row">
+          <button class="btn" id="mpCreate">CREATE ROOM</button
+          ><input id="mpCode" maxlength="4" placeholder="CODE" /><button class="btn ghost" id="mpJoin">
+            JOIN CODE
+          </button>
+        </div>
+        <div class="meta">OPEN ROOMS</div>
+        <div id="mpRooms"></div>
+      </div>
+      <div class="row"><button class="btn ghost" id="mpBack">BACK</button></div>
     </div>
 
     <div id="dossier" class="overlay hidden">
@@ -131,6 +173,9 @@
         <div id="objText"></div>
       </div>
       <div id="score">0</div>
+      <div id="kfeed"></div>
+      <div id="sboard" class="hidden"></div>
+      <div id="mpDead" class="hidden"><b id="mpDeadBy"></b><span id="mpDeadT"></span></div>
       <div id="boss" class="hidden">
         <span></span>
         <div><i></i></div>

@@ -7169,6 +7169,7 @@ function groundDecal(x, y, z, size, map, grow = 0.15) {
   });
 }
 function explode(pos, hurtPlayer = true, byPlayer = false) {
+  if (MP.active && byPlayer) mpSend("boom", { x: pos.x, y: pos.y, z: pos.z });
   const dist = pos.distanceTo(P.pos);
   const gy = groundAt(pos.x, pos.z, pos.y + 0.5, 0.2);
   if (pos.y - gy < 1.5) groundDecal(pos.x, gy, pos.z, R(3.5, 4.5), T.scorch, 0.12);
@@ -7564,7 +7565,7 @@ function buildViewmodels() {
 }
 
 const QUALITY = {
-  LOW: { pr: 1, shadow: 1024, bloom: false, smaa: false, grass: 1500 },
+  LOW: { pr: 0.85, shadow: 1024, bloom: false, smaa: false, grass: 1200 },
   HIGH: { pr: 1.5, shadow: 2048, bloom: true, smaa: true, grass: 4000 },
   ULTRA: { pr: 2, shadow: 4096, bloom: true, smaa: true, grass: 8000, ao: true },
   EXTREME: { pr: 2.5, shadow: 4096, bloom: true, smaa: true, grass: 14000, ao: true },
@@ -7579,8 +7580,23 @@ try {
   primary = localStorage.getItem("if_primary") || "rifle";
 } catch {}
 if (!["rifle", "smg", "shotgun", "lmg"].includes(primary)) primary = "rifle";
+// first launch: pick a level the machine can hold (integrated / software GPUs and small CPUs start on LOW)
+function autoQuality() {
+  try {
+    const gl = renderer.getContext(),
+      ext = gl.getExtension("WEBGL_debug_renderer_info"),
+      gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "";
+    if (
+      /swiftshader|llvmpipe|software|intel|mali|adreno|powervr|vivante/i.test(gpu) ||
+      (navigator.hardwareConcurrency || 8) <= 4 ||
+      (navigator.deviceMemory || 8) <= 4
+    )
+      return "LOW";
+  } catch {}
+  return "HIGH";
+}
 try {
-  quality = localStorage.getItem("if_quality") || "HIGH";
+  quality = localStorage.getItem("if_quality") || autoQuality();
 } catch {}
 if (!QUALITY[quality]) quality = "HIGH";
 const GradeShader = {
@@ -7643,6 +7659,29 @@ function setupComposer() {
     composer.addPass(p);
   applyQuality();
 }
+// low-FPS guard: if a level can't hold ~30 fps, step down one level (once per few seconds) and remember it
+const PERF = { t: 0, n: 0, cool: 8 };
+function perfWatch(dt) {
+  if ((PERF.cool -= dt) > 0) return;
+  PERF.t += dt;
+  PERF.n++;
+  if (PERF.t < 4) return;
+  const fps = PERF.n / PERF.t,
+    lv = ["LOW", "HIGH", "ULTRA", "EXTREME"],
+    i = lv.indexOf(quality);
+  PERF.t = PERF.n = 0;
+  if (fps >= 28 || i <= 0) return;
+  quality = lv[i - 1];
+  try {
+    localStorage.setItem("if_quality", quality);
+  } catch {}
+  applyQuality();
+  $("gfx")
+    .querySelectorAll("button")
+    .forEach((b) => (b.className = b.textContent === quality ? "on" : ""));
+  notice(`LOW FPS — GRAPHICS SET TO ${quality}`);
+  PERF.cool = 4;
+}
 function applyQuality() {
   const q = QUALITY[quality],
     pr = Math.min(devicePixelRatio || 1, q.pr);
@@ -7692,7 +7731,12 @@ function fire() {
   const spread = w.spread * (P.moving ? 1.8 : 1) * (P.crouch ? 0.7 : 1) * (1 - P.ads) + w.adsSpread * P.ads;
   alertAround(P.pos, G.mission.alarm ? 14 : 60); // stealth missions: suppressed weapons
   camera.updateMatrixWorld();
-  const targets = [G.solid, G.groundMesh, ...G.enemies.filter((e) => !e.dead).map((e) => e.g)];
+  const targets = [
+    G.solid,
+    G.groundMesh,
+    ...G.enemies.filter((e) => !e.dead).map((e) => e.g),
+    ...mpTargets(),
+  ];
   // shotguns fire several pellets; damage falls off past 15 m
   for (let i = 0; i < (w.pellets || 1); i++) {
     camera.getWorldDirection(_d);
@@ -7709,6 +7753,8 @@ function fire() {
       dmg = w.pellets ? w.dmg * clamp(1.4 - h.distance / 25, 0.25, 1) : w.dmg;
     if (e && !e.dead) hitEnemy(e, h, dmg, w.head);
     else if (!bulletTarget(h, dmg) && i < 4) impact(h);
+    if (MP.active && i === 0)
+      mpSend("sh", { tx: +h.point.x.toFixed(1), ty: +h.point.y.toFixed(1), tz: +h.point.z.toFixed(1) });
   }
   if (w.pellets) P.pumpT = 0.5;
 }
@@ -7749,7 +7795,13 @@ function ejectCasing() {
     true,
   );
 }
-const shootTargets = () => [G.solid, G.groundMesh, ...G.enemies.filter((e) => !e.dead).map((e) => e.g)];
+const shootTargets = () => [
+  G.solid,
+  G.groundMesh,
+  ...G.enemies.filter((e) => !e.dead).map((e) => e.g),
+  ...mpTargets(),
+];
+const mpTargets = () => (MP.active ? [...MP.remotes.values()].filter((r) => !r.dead).map((r) => r.g) : []);
 function hitEnemy(e, h, dmg, headMult) {
   let part = h.object.userData.part;
   if (!part) {
@@ -8065,6 +8117,7 @@ INTEL.push(
     ],
   },
 );
+const CREDITS_HTML = `<div class="credits"><img src="assets/th-logo.png" alt="TH logo" /><div><small>A GAME DESIGNED BY</small><b>MD. TOWFIQ BIN HASAN</b><a href="https://towfiqbinhasan.com" target="_blank" rel="noopener">towfiqbinhasan.com</a></div></div>`;
 const ACT3_EPILOGUE =
   "Task Force Ironclad was stood down for the second time. Manta got her boat back with one torpedo still aboard and a long list of complaints. Karim went home to Chattogram for a month and watched the cargo ships come in at dawn, the way he had as a boy.";
 const FINAL_SECRET =
@@ -9434,7 +9487,7 @@ function damagePlayer(d, from) {
     el.firstElementChild.style.transition = "opacity .8s";
     el.firstElementChild.style.opacity = 0;
   });
-  if (P.hp <= 0) endMission(false);
+  if (P.hp <= 0) MP.active ? mpDie() : endMission(false);
 }
 function updatePlayer(dt) {
   let fx = 0,
@@ -9947,6 +10000,7 @@ function loadMission(idx, forMenu = false) {
   M.baseTime ??= M.time;
   M.time = !forMenu && timeOfDay !== "MISSION" ? timeOfDay.toLowerCase() : M.baseTime;
   seed(idx * 977 + 13);
+  PERF.cool = 8;
   FX.length = 0;
   decals.length = 0;
   const scene = new THREE.Scene(),
@@ -10321,7 +10375,7 @@ function loadMission(idx, forMenu = false) {
 
 // ---------------- FLOW ----------------
 const show = (id) => {
-  for (const o of ["menu", "brief", "pause", "end", "dossier", "intelArch"])
+  for (const o of ["menu", "brief", "pause", "end", "dossier", "intelArch", "mp"])
     $(o).classList.toggle("hidden", o !== id);
   $("hud").classList.toggle("hidden", id !== null);
 };
@@ -10446,7 +10500,8 @@ function endMission(win) {
       $("eStory").innerHTML = win
         ? `<p class="story">${G.mission.outro}</p>${epi ? `<p class="story">${epi}</p>` : ""}` +
           (act2 ? `<p class="story secret">${SECRET_FILE}</p>` : "") +
-          (last && allIntel ? `<p class="story secret">${FINAL_SECRET}</p>` : "")
+          (last && allIntel ? `<p class="story secret">${FINAL_SECRET}</p>` : "") +
+          (last ? CREDITS_HTML : "")
         : G.failReason
           ? `<p class="story">${G.failReason}</p>`
           : '<p class="story">"Karim is down! I repeat — Karim is down!" — Capt. Noor, Overlord</p>';
@@ -10479,6 +10534,7 @@ function endMission(win) {
   );
 }
 function toMenu() {
+  if (MP.active) mpLeave();
   document.exitPointerLock();
   engineStop();
   stopAmbience();
@@ -10835,6 +10891,12 @@ function updateRadar(dt) {
     const [u, w] = toR(e.g.position.x, e.g.position.z);
     if (inside(u, w)) dot(u, w, e.boss ? 4.5 : 3.2, e.boss ? "#ff3a2a" : "#ff6a5a");
   }
+  if (MP.active)
+    for (const r of MP.remotes.values()) {
+      if (r.dead || G.time - r.shotT > 2) continue;
+      const [u, w] = toR(r.g.position.x, r.g.position.z);
+      if (inside(u, w)) dot(u, w, 3.2, "#ff6a5a");
+    }
   // objective: yellow diamond, pinned to the rim when out of range
   const t = objectiveTarget();
   if (t) {
@@ -10981,7 +11043,9 @@ function loop() {
   updateAudioFX(dt);
   if (G.flashPool)
     for (const l of G.flashPool) l.intensity = (l.userData.t = Math.max(0, l.userData.t - dt)) > 0 ? 260 : 0;
+  if (MP.active) mpTick(dt);
   if (G.state === "playing") {
+    perfWatch(dt);
     G.time += dt;
     G.dt = dt;
     if (P.vehicle) updateDriving(dt);
@@ -11065,6 +11129,473 @@ THREE.DefaultLoadingManager.onProgress = (url, done, total) => {
   $("lfill").style.width = pct + "%";
   $("lmsg").textContent = `LOADING ASSETS · ${pct}%`;
 };
+// ======================= ONLINE MULTIPLAYER (Supabase auth + realtime) =======================
+// Accounts are Supabase email/password users (callsign + career stats live in user_metadata);
+// rooms are realtime channels: presence = who is in, broadcast = positions, shots, hits, kills.
+// The anon key is public by design — Supabase protects data with row-level security, and we store none.
+const SB_URL = "",
+  SB_KEY = "";
+const MP_KILLS = 20,
+  MP_MAX = 8,
+  MP_MAPS = [0, 1, 2, 3, 4, 5, 6, 7]; // land maps only — the sea maps need vehicles
+const MP = { active: false, remotes: new Map(), k: 0, d: 0, sendT: 0, lastBy: null, lastByT: 0, map: 0 };
+let SB = null;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const cleanName = (s) =>
+  String(s || "")
+    .replace(/[^\w .-]/g, "")
+    .trim()
+    .slice(0, 16) || "SOLDIER";
+async function getSB() {
+  if (SB) return SB;
+  if (!SB_URL || !SB_KEY) throw new Error("Multiplayer server is not configured yet.");
+  const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
+  SB = createClient(SB_URL, SB_KEY, { realtime: { params: { eventsPerSecond: 40 } } });
+  return SB;
+}
+const mpMsg = (t, bad) => {
+  $("mpMsg").textContent = t;
+  $("mpMsg").style.color = bad ? "var(--bad)" : "var(--dim)";
+};
+
+// ---- account screen ----
+async function openMP() {
+  initAudio();
+  show("mp");
+  $("mpAuth").classList.add("hidden");
+  $("mpLobby").classList.add("hidden");
+  mpMsg("Connecting…");
+  try {
+    const sb = await getSB();
+    const {
+      data: { session },
+    } = await sb.auth.getSession();
+    session ? enterLobby(session.user) : showAuth();
+  } catch (e) {
+    mpMsg(e.message, true);
+  }
+}
+function showAuth() {
+  $("mpAuth").classList.remove("hidden");
+  $("mpLobby").classList.add("hidden");
+  mpMsg("Log in, or create a new account (one per player).");
+}
+async function mpAuth(signup) {
+  const email = $("mpEmail").value.trim(),
+    pass = $("mpPass").value,
+    name = cleanName($("mpName").value);
+  if (!email || pass.length < 6) return mpMsg("Enter an email and a password of 6+ characters.", true);
+  mpMsg(signup ? "Creating account…" : "Logging in…");
+  try {
+    const sb = await getSB();
+    const r = signup
+      ? await sb.auth.signUp({
+          email,
+          password: pass,
+          options: { data: { callsign: name, kills: 0, deaths: 0, matches: 0, wins: 0 } },
+        })
+      : await sb.auth.signInWithPassword({ email, password: pass });
+    if (r.error) return mpMsg(r.error.message, true);
+    if (!r.data.session) return mpMsg("Account created — confirm the link in your email, then log in.");
+    enterLobby(r.data.user);
+  } catch (e) {
+    mpMsg(e.message, true);
+  }
+}
+
+// ---- lobby: live room list (presence on one shared channel) ----
+function enterLobby(user) {
+  MP.user = user;
+  MP.name = cleanName(user.user_metadata?.callsign || user.email.split("@")[0]);
+  const m = user.user_metadata || {};
+  $("mpAuth").classList.add("hidden");
+  $("mpLobby").classList.remove("hidden");
+  $("mpWho").textContent = MP.name;
+  $("mpStats").textContent =
+    `KILLS ${m.kills || 0} · DEATHS ${m.deaths || 0} · K/D ${((m.kills || 0) / Math.max(1, m.deaths || 0)).toFixed(2)} · MATCHES ${m.matches || 0} · WINS ${m.wins || 0}`;
+  mpMsg("Pick a map and create a room, or join one below.");
+  $("mpMaps").innerHTML = MP_MAPS.map(
+    (i) => `<button class="${i === MP.map ? "on" : ""}" data-m="${i}">${esc(MISSIONS[i].name)}</button>`,
+  ).join("");
+  if (MP.lobby) return mpTrackLobby(null);
+  MP.lobby = SB.channel("lobby", { config: { presence: { key: user.id } } });
+  MP.lobby
+    .on("presence", { event: "sync" }, renderRooms)
+    .subscribe((s) => s === "SUBSCRIBED" && mpTrackLobby(null));
+}
+const mpTrackLobby = (room) => MP.lobby && MP.lobby.track({ name: MP.name, room, map: room ? MP.map : null });
+function renderRooms() {
+  if (!MP.lobby) return;
+  const rooms = {};
+  for (const list of Object.values(MP.lobby.presenceState()))
+    for (const p of list)
+      if (p.room) (rooms[p.room] ||= { map: p.map, n: 0, names: [] }).n++, rooms[p.room].names.push(p.name);
+  const rows = Object.entries(rooms);
+  $("mpRooms").innerHTML = rows.length
+    ? rows
+        .map(
+          ([code, r]) =>
+            `<div class="room"><b>${esc(code)}</b><span>${esc(MISSIONS[r.map]?.name || "?")} · ${r.n}/${MP_MAX} · ${esc(r.names.join(", "))}</span>` +
+            (r.n < MP_MAX
+              ? `<button class="btn" data-join="${esc(code)}" data-map="${+r.map}">JOIN</button>`
+              : "<i>FULL</i>") +
+            "</div>",
+        )
+        .join("")
+    : '<div class="room"><span>No open rooms yet — create one and tell your friends the code.</span></div>';
+}
+async function mpLogout() {
+  if (MP.lobby) await MP.lobby.unsubscribe();
+  MP.lobby = null;
+  await SB.auth.signOut();
+  showAuth();
+}
+
+// ---- match ----
+function mpStart(code, map) {
+  if (!MP_MAPS.includes(map)) return;
+  MP.code = code;
+  MP.map = map;
+  initAudio();
+  G.missionIdx = map;
+  loadMission(map);
+  const M = G.mission;
+  // strip the campaign out of the map: no AI, allies, vehicles or objectives — enemy posts become spawn points
+  MP.spawns = G.enemies.map((e) => e.g.position.clone());
+  for (const e of G.enemies) G.scene.remove(e.g);
+  for (const a of G.allies) G.scene.remove(a.g);
+  for (const v of G.vehicles) G.scene.remove(v.g);
+  if (G.hostage) G.scene.remove(G.hostage.h.group);
+  Object.assign(G, { enemies: [], allies: [], vehicles: [], hostage: null, mp: true, mpDeadT: 0 });
+  for (let i = 0; MP.spawns.length < 6 && i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2,
+      x = M.start[0] + Math.cos(a) * 16,
+      z = M.start[1] + Math.sin(a) * 16;
+    MP.spawns.push(new V3(x, groundAt(x, z, 20, 0.4), z));
+  }
+  Object.assign(MP, { active: true, k: 0, d: 0, sendT: 0, lastBy: null, started: performance.now() });
+  MP.room = SB.channel("room:" + code, {
+    config: { broadcast: { self: false }, presence: { key: MP.user.id } },
+  });
+  MP.room
+    .on("broadcast", { event: "st" }, ({ payload }) => mpState(payload))
+    .on("broadcast", { event: "sh" }, ({ payload }) => mpShotFx(payload))
+    .on("broadcast", { event: "hit" }, ({ payload }) => mpHit(payload))
+    .on("broadcast", { event: "kill" }, ({ payload }) => mpKillFeed(payload))
+    .on("broadcast", { event: "boom" }, ({ payload }) => {
+      MP.lastBy = payload.id; // their grenade or artillery: our own explode() does the damage on our side
+      MP.lastByT = performance.now();
+      MP.lastHead = false;
+      explode(new V3(payload.x, payload.y, payload.z), true, false);
+    })
+    .on("broadcast", { event: "end" }, ({ payload }) => mpEnd(payload.name))
+    .on("presence", { event: "leave" }, ({ key }) => mpDrop(key))
+    .subscribe((s) => s === "SUBSCRIBED" && MP.room.track({ name: MP.name }));
+  mpTrackLobby(code);
+  G.state = "playing";
+  MUSIC && MUSIC.setMode("calm", 3);
+  show(null);
+  camera.fov = 75;
+  camera.updateProjectionMatrix();
+  G.objectives = [
+    { type: "mp", text: `FREE-FOR-ALL · ROOM ${code} · FIRST TO ${MP_KILLS} KILLS (TAB = SCORES)` },
+  ];
+  startObjective(0);
+  startAmbience();
+  $("mName").textContent = `ONLINE · ${M.name}`;
+  $("nv").classList.toggle("hidden", M.time !== "night");
+  $("kfeed").innerHTML = "";
+  mpRespawn();
+  lock();
+}
+const mpSend = (event, payload) =>
+  MP.room && MP.room.send({ type: "broadcast", event, payload: { ...payload, id: MP.user.id } });
+function mpRespawn() {
+  // spawn at the post farthest from everyone else
+  let best = MP.spawns[0],
+    bd = -1;
+  for (const s of MP.spawns) {
+    let d = 1e9;
+    for (const r of MP.remotes.values()) if (!r.dead) d = Math.min(d, s.distanceTo(r.g.position));
+    d += Math.random() * 8;
+    if (d > bd) (bd = d), (best = s);
+  }
+  P.pos.copy(best);
+  P.vel.set(0, 0, 0);
+  P.yaw = Math.random() * Math.PI * 2;
+  P.pitch = 0;
+  P.hp = 100;
+  P.lastHit = -10;
+  P.grenades = 2;
+  P.reloading = 0;
+  for (const [k, w] of Object.entries(WEAP)) P.ammo[k] = { mag: w.mag, res: w.res };
+  camera.rotation.z = 0;
+  G.mpDeadT = 0;
+  $("mpDead").classList.add("hidden");
+  if (G.state === "mpdead") G.state = "playing";
+}
+// called from damagePlayer when hp hits zero in an online match
+function mpDie() {
+  const by = MP.lastBy && performance.now() - MP.lastByT < 6000 ? MP.lastBy : null;
+  MP.d++;
+  G.state = "mpdead";
+  G.mpDeadT = 4;
+  mpSend("kill", { by, victim: MP.user.id, head: !!MP.lastHead });
+  mpKillFeed({ by, victim: MP.user.id, head: !!MP.lastHead, local: true });
+  $("mpDead").classList.remove("hidden");
+  $("mpDeadBy").textContent = by ? `KILLED BY ${MP.remotes.get(by)?.name || "ENEMY"}` : "YOU DIED";
+  SND.hurt();
+}
+function mpHit(p) {
+  if (p.to !== MP.user.id || G.state !== "playing") return;
+  const r = MP.remotes.get(p.id);
+  MP.lastBy = p.id;
+  MP.lastByT = performance.now();
+  MP.lastHead = !!p.head;
+  damagePlayer(clamp(+p.dmg || 0, 0, 150), r ? r.g.position.clone().setY(1.4) : P.pos); // never trust the sender's number blindly
+}
+function mpKillFeed(p) {
+  const nm = (id) => (id === MP.user.id ? MP.name : MP.remotes.get(id)?.name || "?");
+  if (p.by === MP.user.id && p.victim !== MP.user.id) {
+    MP.k++;
+    G.kills++;
+    G.score += 100;
+    hitmarker(true, p.head);
+    notice(`ELIMINATED ${nm(p.victim)} · ${MP.k}/${MP_KILLS}`);
+    if (MP.k >= MP_KILLS) {
+      mpSend("end", { name: MP.name });
+      mpEnd(MP.name);
+    }
+  }
+  const el = document.createElement("div");
+  el.innerHTML = p.by
+    ? `<b>${esc(nm(p.by))}</b> ${p.head ? "⌖" : "✦"} ${esc(nm(p.victim))}`
+    : `${esc(nm(p.victim))} died`;
+  if (p.by === MP.user.id || p.victim === MP.user.id) el.className = "me";
+  $("kfeed").prepend(el);
+  setTimeout(() => el.remove(), 6000);
+}
+function mpShotFx(p) {
+  const r = MP.remotes.get(p.id);
+  if (!r) return;
+  const a = r.h.muzzle.getWorldPosition(new V3()),
+    b = new V3(p.tx, p.ty, p.tz);
+  tracer(a, b);
+  muzzleLight(a);
+  SND.rifle(a.distanceTo(P.pos), a);
+  r.shotT = G.time;
+}
+function mpState(s) {
+  if (!MP.active) return;
+  let r = MP.remotes.get(s.id);
+  if (!r) {
+    if (MP.remotes.size >= MP_MAX - 1) return;
+    r = new RemotePlayer(s.id, cleanName(s.n));
+    MP.remotes.set(s.id, r);
+    notice(`${r.name} JOINED`);
+  }
+  r.apply(s);
+}
+function mpDrop(id) {
+  const r = MP.remotes.get(id);
+  if (!r) return;
+  G.scene && G.scene.remove(r.g);
+  MP.remotes.delete(id);
+  notice(`${r.name} LEFT`);
+}
+class RemotePlayer {
+  constructor(id, name) {
+    this.id = id;
+    this.name = name;
+    this.real = !!SOLDIER;
+    this.h = this.real
+      ? makeRealSoldier({ tints: ["#9aa6b8"], gear: { vest: true, headset: true }, ar: true })
+      : makeHuman({ uniform: "#5a6470", pants: "#3a4048", skin: SKINS[0], helmet: true, rifle: true });
+    this.g = this.h.group;
+    this.g.traverse((m) => m.isMesh && (m.userData.enemy = this)); // lets fire()/hitEnemy() hit us unchanged
+    const tag = makeTag(name, "#ffb35a");
+    tag.position.y = 2.15;
+    this.g.add(tag);
+    Object.assign(this, {
+      to: new V3(),
+      yaw: 0,
+      mv: 0,
+      dead: false,
+      k: 0,
+      d: 0,
+      seen: 0,
+      shotT: -9,
+      walk: 0,
+    });
+    G.scene.add(this.g);
+  }
+  apply(s) {
+    this.to.set(+s.x || 0, +s.y || 0, +s.z || 0);
+    this.yaw = +s.yaw || 0;
+    this.mv = +s.mv || 0;
+    this.k = s.k | 0;
+    this.d = s.d | 0;
+    this.seen = performance.now();
+    if (this.dead !== !!s.dead) {
+      this.dead = !!s.dead;
+      this.g.visible = !this.dead;
+      if (!this.dead) this.g.position.copy(this.to); // respawned: snap, don't slide across the map
+    }
+  }
+  update(dt) {
+    const p = this.g.position;
+    p.lerp(this.to, Math.min(1, dt * 12));
+    this.g.rotation.y += angDiff(this.yaw + Math.PI, this.g.rotation.y) * Math.min(1, dt * 12);
+    if (!this.real) {
+      this.walk += dt * this.mv * 2.8;
+      walkAnim(this.h, this.walk, this.mv > 0.3 ? 1 : 0);
+      return;
+    }
+    const h = this.h,
+      want = this.mv > 4 ? "Run" : this.mv > 0.3 ? "Walk" : "Idle";
+    if (want !== h.cur) {
+      const a = h.acts[want];
+      a.enabled = true;
+      a.setEffectiveTimeScale(1);
+      a.setEffectiveWeight(1);
+      a.time = 0;
+      a.play();
+      h.acts[h.cur].crossFadeTo(a, 0.25, true);
+      h.cur = want;
+    }
+    h.mixer.update(dt);
+  }
+  damage(d, head, point) {
+    if (this.dead) return;
+    puff(point, T.blood, 0.35, 0.3);
+    mpSend("hit", { to: this.id, dmg: Math.round(d), head: !!head });
+  }
+  alert() {}
+}
+// runs every frame while online, whatever the local state (dead players still see the match)
+function mpTick(dt) {
+  for (const r of MP.remotes.values()) {
+    r.update(dt);
+    if (performance.now() - r.seen > 8000) mpDrop(r.id);
+  }
+  if (G.state === "mpdead") {
+    G.time += dt;
+    camera.position.y = Math.max(P.pos.y + 0.3, camera.position.y - dt * 2);
+    camera.rotation.z = Math.min(1.2, camera.rotation.z + dt);
+    updateFX(dt);
+    $("mpDeadT").textContent = `RESPAWN IN ${Math.ceil(G.mpDeadT)}`;
+    if ((G.mpDeadT -= dt) <= 0) mpRespawn();
+  }
+  if ((MP.sendT -= dt) <= 0 && G.state !== "done") {
+    MP.sendT = 0.1; // 10 Hz keeps a full 8-player room inside Supabase's free realtime quota
+    const v = MP.lastPos ? Math.hypot(P.pos.x - MP.lastPos.x, P.pos.z - MP.lastPos.z) / 0.1 : 0;
+    MP.lastPos = P.pos.clone();
+    mpSend("st", {
+      n: MP.name,
+      x: +P.pos.x.toFixed(2),
+      y: +P.pos.y.toFixed(2),
+      z: +P.pos.z.toFixed(2),
+      yaw: +P.yaw.toFixed(3),
+      mv: +v.toFixed(1),
+      dead: G.state === "mpdead",
+      k: MP.k,
+      d: MP.d,
+    });
+  }
+  $("sboard").classList.toggle("hidden", !keys.Tab && G.state !== "done");
+  if (keys.Tab || G.state === "done") renderScores();
+}
+function renderScores() {
+  const rows = [{ name: MP.name, k: MP.k, d: MP.d, me: true }, ...MP.remotes.values()].sort(
+    (a, b) => b.k - a.k,
+  );
+  $("sboard").innerHTML =
+    `<h3>ROOM ${esc(MP.code)} · ${esc(G.mission.name)}</h3><table><tr><th>PLAYER</th><th>K</th><th>D</th></tr>` +
+    rows
+      .map(
+        (r) => `<tr class="${r.me ? "me" : ""}"><td>${esc(r.name)}</td><td>${r.k}</td><td>${r.d}</td></tr>`,
+      )
+      .join("") +
+    "</table>";
+}
+async function mpSaveStats(won) {
+  try {
+    const m = MP.user.user_metadata || {};
+    const data = {
+      kills: (m.kills || 0) + MP.k,
+      deaths: (m.deaths || 0) + MP.d,
+      matches: (m.matches || 0) + 1,
+      wins: (m.wins || 0) + (won ? 1 : 0),
+    };
+    const r = await SB.auth.updateUser({ data });
+    if (r.data?.user) MP.user = r.data.user;
+  } catch {}
+}
+function mpEnd(winner) {
+  if (G.state === "done") return;
+  const won = winner === MP.name;
+  G.state = "done";
+  document.exitPointerLock();
+  MUSIC && (MUSIC.sting(won), MUSIC.setMode(won ? "victory" : "defeat", 1));
+  mpSaveStats(won);
+  MP.saved = true;
+  $("mpDead").classList.add("hidden");
+  setTimeout(() => {
+    $("eMeta").textContent = `ONLINE · ROOM ${MP.code} · ${G.mission.name}`;
+    $("eTitle").textContent = won ? "VICTORY" : "MATCH OVER";
+    $("eTitle").style.color = won ? "var(--ok)" : "var(--bad)";
+    $("eStory").innerHTML = `<p class="story">${esc(winner)} reached ${MP_KILLS} kills.</p>`;
+    renderScores();
+    $("eStats").innerHTML = $("sboard").innerHTML;
+    $("eNext").style.display = $("eRetry").style.display = "none";
+    show("end");
+  }, 1500);
+}
+function mpLeave() {
+  if (!MP.saved && MP.k + MP.d > 0) mpSaveStats(false);
+  MP.saved = false;
+  MP.active = false;
+  G.mp = false;
+  if (MP.room) MP.room.unsubscribe();
+  MP.room = null;
+  for (const id of [...MP.remotes.keys()]) mpDrop(id);
+  mpTrackLobby(null);
+  $("mpDead").classList.add("hidden");
+  $("sboard").classList.add("hidden");
+  $("eNext").style.display = $("eRetry").style.display = "";
+}
+$("openMP").onclick = openMP;
+$("mpBack").onclick = () => show("menu");
+$("mpLogin").onclick = () => mpAuth(false);
+$("mpSignup").onclick = () => mpAuth(true);
+$("mpOut").onclick = mpLogout;
+$("mpMaps").onclick = (e) => {
+  const b = e.target.closest("[data-m]");
+  if (!b) return;
+  MP.map = +b.dataset.m;
+  $("mpMaps")
+    .querySelectorAll("button")
+    .forEach((o) => (o.className = o === b ? "on" : ""));
+};
+$("mpCreate").onclick = () =>
+  mpStart(
+    Array.from({ length: 4 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[(Math.random() * 32) | 0]).join(""),
+    MP.map,
+  );
+$("mpRooms").onclick = (e) => {
+  const b = e.target.closest("[data-join]");
+  if (b) mpStart(b.dataset.join, +b.dataset.map);
+};
+$("mpJoin").onclick = () => {
+  const code = $("mpCode").value.trim().toUpperCase();
+  const list = MP.lobby ? Object.values(MP.lobby.presenceState()).flat() : [];
+  const host = list.find((p) => p.room === code);
+  host ? mpStart(code, +host.map) : mpMsg("No room with that code is open right now.", true);
+};
+addEventListener("keydown", (e) => {
+  if (e.code === "Tab" && MP.active) e.preventDefault();
+});
+
 await (async () => {
   const tl = new THREE.TextureLoader(),
     rl = new RGBELoader().setDataType(THREE.FloatType);
@@ -11132,6 +11663,7 @@ loop();
 window.__G = G;
 window.__P = P;
 // test hooks (headless checks)
+
 window.__dbg = {
   FX,
   decals,
@@ -11141,4 +11673,6 @@ window.__dbg = {
   V3,
   houses: () => G.houses,
   camera,
+  MP,
+  useSB: (c) => (SB = c), // tests swap in a fake realtime client
 };
