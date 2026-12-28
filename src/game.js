@@ -6641,6 +6641,12 @@ Object.assign(CHAR, {
   BRANDT: { n: "MAJ. BRANDT", c: "#b8c4a0", p: 0.7, r: 0.95 },
   VIPER: { n: "VIPER", c: "#ffcf4a", p: 0.65, r: 1.0 },
   SILK: { n: "SILK", c: "#e0a8d0", p: 1.05, r: 0.92, f: 1 },
+  OKAFOR: { n: "PVT. OKAFOR", c: "#a8d88a", p: 0.75, r: 1 },
+  SATO: { n: "PVT. SATO", c: "#a8d88a", p: 0.95, r: 1.05 },
+  DIAZ: { n: "CPL. DIAZ", c: "#a8d88a", p: 0.7, r: 1 },
+  ROY: { n: "PVT. ROY", c: "#a8d88a", p: 1.05, r: 1.08 },
+  ARMOR: { n: "RHINO-2", c: "#d8c87a", p: 0.7, r: 0.95 },
+  EAGLE: { n: "EAGLE-1", c: "#8fd0ff", p: 1.1, r: 1.05, f: 1 },
   CROWE: { n: "CROWE", c: "#c8c8b0", p: 0.75, r: 1.05 },
   HAWK: { n: "HAWK", c: "#ffb070", p: 0.9, r: 1.08 },
   CERBERUS: { n: "CERBERUS", c: "#ff5050", p: 0.35, r: 0.85 },
@@ -7390,6 +7396,60 @@ function addFace(root, head, gear) {
   head.add(fg);
 }
 const RIFLE_POSE = { p: [0, 0.12, 0.04], r: [Math.PI / 2, 0, 0] };
+// procedural layer on top of the mocap clips: recoil, hit flinch, breathing and a death crumple
+const POSE_BONES = [
+  "Spine1",
+  "Spine2",
+  "Neck",
+  "Head",
+  "LeftUpLeg",
+  "RightUpLeg",
+  "LeftLeg",
+  "RightLeg",
+  "LeftArm",
+  "RightArm",
+];
+// slumped pose reached at the end of a death fall: [bone, x, y, z] radians, applied on top of the last frame
+const CRUMPLE = [
+  ["LeftUpLeg", -0.7, 0, 0.1],
+  ["RightUpLeg", -0.45, 0, -0.1],
+  ["LeftLeg", 1.2, 0, 0],
+  ["RightLeg", 0.9, 0, 0],
+  ["Spine1", 0.35, 0.15, 0],
+  ["Spine2", 0.25, 0, 0],
+  ["Head", 0.5, 0.3, 0.2],
+  ["LeftArm", 0.4, 0, 0.7],
+  ["RightArm", 0.4, 0, -0.7],
+];
+const _qe = new THREE.Euler(),
+  _qq = new THREE.Quaternion();
+function poseLayer(u, speed, dt) {
+  const b = u.h.bones;
+  if (!b || !b.Spine2) return;
+  u.recoil = Math.max(0, (u.recoil || 0) - dt * 9);
+  u.breath = (u.breath ?? R(0, 6)) + dt;
+  if (speed < 0.3) b.Spine2.rotateX(Math.sin(u.breath * 1.7) * 0.025);
+  if (u.recoil > 0) {
+    b.Spine2.rotateX(-0.12 * u.recoil);
+    b.RightArm.rotateX(-0.1 * u.recoil);
+  }
+  if (u.flinch > 0) {
+    const k = Math.sin(u.flinch * Math.PI);
+    b.Spine1.rotateX(-0.3 * k);
+    b.Spine1.rotateZ((u.flinchSide || 1) * 0.25 * k);
+    b.Head.rotateX(-0.35 * k);
+  }
+}
+function crumple(u, k) {
+  const b = u.h.bones;
+  if (!b || !u.deathQ) return;
+  for (const [n, x, y, z] of CRUMPLE) {
+    const bn = b[n];
+    if (!bn) continue;
+    _qq.setFromEuler(_qe.set(x * k, y * k, z * k));
+    bn.quaternion.copy(u.deathQ[n]).multiply(_qq);
+  }
+}
 function makeRealSoldier(st) {
   const root = SkeletonUtils.clone(SOLDIER.scene),
     tint = st.tints ? pick(st.tints) : "#ffffff";
@@ -7434,6 +7494,7 @@ function makeRealSoldier(st) {
     acts,
     cur: "Idle",
     head: bone("Head"),
+    bones: Object.fromEntries(POSE_BONES.map((n) => [n, bone(n)])),
     muzzle: rifle && rifle.userData.muzzle,
     rifle,
   };
@@ -7561,6 +7622,7 @@ class Enemy {
     this.lastSeen = P.pos.clone();
     puff(point, T.blood, 0.35, 0.3);
     this.flinch = 1;
+    this.flinchSide = Math.random() < 0.5 ? -1 : 1;
     if (this.hp <= 0) this.die(head, by);
   }
   die(head, by) {
@@ -7596,8 +7658,12 @@ class Enemy {
       addStreakKill();
     }
     if (this.boss) notice(`${this.boss.name} ELIMINATED`);
-    if (this.real) this.h.mixer.stopAllAction();
-    else {
+    if (this.real) {
+      this.h.mixer.stopAllAction();
+      this.deathQ = Object.fromEntries(
+        Object.entries(this.h.bones).map(([n, b]) => [n, b ? b.quaternion.clone() : null]),
+      );
+    } else {
       // procedural fallback model only: the skinned soldier has no lArm/lElbow handles
       this.h.lArm.rotation.set(R(-2.5, -1.5), 0, R(-1, 0));
       this.h.rArm.rotation.set(R(-2.5, -1.5), 0, R(0, 1));
@@ -7621,6 +7687,7 @@ class Enemy {
     return los(_v, aimTarget());
   }
   shoot(dist) {
+    this.recoil = 1;
     this.lastShot = G.time; // shows on the radar for two seconds
     const muz = this.h.muzzle.getWorldPosition(_v2.set(0, 0, 0)).clone();
     this.flash.visible = true;
@@ -7651,13 +7718,14 @@ class Enemy {
         this.g.rotation.z = this.fallTwist * k;
         pos.y = (this.baseY || 0) + k * 0.12;
         if (!this.real) this.h.lKnee.rotation.x = this.h.rKnee.rotation.x = k * 0.4;
+        else crumple(this, Math.min(1, this.deadT * 1.6));
       }
       return;
     }
     if (this.flashT > 0 && (this.flashT -= dt) <= 0) this.flash.visible = false;
     if (this.flinch > 0) {
       this.flinch = Math.max(0, this.flinch - dt * 5);
-      this.g.rotation.x = -Math.sin(this.flinch * Math.PI) * 0.2;
+      if (!this.real) this.g.rotation.x = -Math.sin(this.flinch * Math.PI) * 0.2;
     }
     const tp = P.pos,
       dx = tp.x - pos.x,
@@ -7770,6 +7838,7 @@ class Enemy {
       h.cur = want;
     }
     h.mixer.update(dt);
+    poseLayer(this, speed, dt);
   }
 }
 
@@ -7876,7 +7945,45 @@ const ALLY_DEF = {
     burst: 4,
     gear: { helmet: true, glasses: true, headset: true, vest: true },
   },
+  // extra riflemen of the support team
+  OKAFOR: {
+    name: 'PVT. OKAFOR "ANVIL"',
+    tint: "#5d6352",
+    acc: 0.4,
+    dmg: 34,
+    rate: [1, 2],
+    burst: 3,
+    gear: { helmet: true, vest: true },
+  },
+  SATO: {
+    name: 'PVT. SATO "WRENCH"',
+    tint: "#646a5c",
+    acc: 0.4,
+    dmg: 34,
+    rate: [1, 2],
+    burst: 3,
+    gear: { helmet: true, vest: true, headset: true },
+  },
+  DIAZ: {
+    name: 'CPL. DIAZ "BRICK"',
+    tint: "#585e50",
+    acc: 0.35,
+    dmg: 30,
+    rate: [0.8, 1.6],
+    burst: 5,
+    gear: { helmet: true, vest: true },
+  },
+  ROY: {
+    name: 'PVT. ROY "SPARKS"',
+    tint: "#60665a",
+    acc: 0.45,
+    dmg: 40,
+    rate: [1.3, 2.4],
+    burst: 2,
+    gear: { vest: true, headset: true },
+  },
 };
+const SQUAD = ["OKAFOR", "SATO", "DIAZ", "ROY"];
 const BARKS = {
   MALIK: {
     kill: ["Target down.", "One shot. One less problem.", "Got him.", "Hostile neutralised."],
@@ -7885,6 +7992,18 @@ const BARKS = {
   REYES: {
     kill: ["Tango down!", "He is not getting up.", "Scratch one!"],
     contact: ["Contact front!", "They spotted us!", "Hostiles, moving in!"],
+  },
+  OKAFOR: { kill: ["Down he goes.", "Got one!"], contact: ["Hostiles left side!"] },
+  SATO: { kill: ["Target eliminated."], contact: ["I see them — engaging!"] },
+  DIAZ: { kill: ["That's a kill.", "Stay down!"], contact: ["Laying down fire!"] },
+  ROY: { kill: ["Hit him!"], contact: ["Enemy, enemy!"] },
+  ARMOR: {
+    kill: ["Rhino: target destroyed.", "Rhino: splash one."],
+    contact: ["Rhino: traversing, target acquired."],
+  },
+  EAGLE: {
+    kill: ["Eagle: good effect on target.", "Eagle: scratch that one."],
+    contact: ["Eagle: I have hostiles in the open."],
   },
 };
 let barkT = 0;
@@ -7944,13 +8063,16 @@ class Ally {
   }
   update(dt) {
     const pos = this.g.position,
-      side = this.slot ? 1 : -1,
+      side = this.slot % 2 ? 1 : -1,
+      row = Math.floor(this.slot / 2),
       y = P.yaw,
       fx = -Math.sin(y),
       fz = -Math.cos(y),
       rx = Math.cos(y),
       rz = -Math.sin(y);
-    const want = _v.set(P.pos.x - fx * 3.5 + rx * side * 3, 0, P.pos.z - fz * 3.5 + rz * side * 3);
+    const back = 3.5 + row * 3.2,
+      wide = 3 + row * 1.6;
+    const want = _v.set(P.pos.x - fx * back + rx * side * wide, 0, P.pos.z - fz * back + rz * side * wide);
     let dx = want.x - pos.x,
       dz = want.z - pos.z,
       d = Math.hypot(dx, dz),
@@ -8005,6 +8127,7 @@ class Ally {
     Enemy.prototype.anim.call(this, speed, dt);
   }
   shoot() {
+    this.recoil = 1;
     const e = this.target;
     if (!e || e.dead) return;
     const muz = this.h.muzzle.getWorldPosition(new V3());
@@ -8023,6 +8146,166 @@ class Ally {
     if (hit) {
       e.damage(this.d.dmg * (e.boss ? 0.5 : 1), false, end, this.key);
       if (e.dead) bark(this.key, "kill");
+    }
+  }
+}
+
+// ---------------- SUPPORT: allied armour and gunship (AI, live in G.allies) ----------------
+// per mission: allied tanks that roll with the squad, gunships that orbit the fight
+const SUPPORT = {
+  0: { tank: 1, heli: 1 },
+  3: { tank: 1, heli: 2 },
+  4: { tank: 2, heli: 1 },
+  7: { tank: 2, heli: 1 },
+  10: { heli: 1 },
+  11: { heli: 1 },
+};
+function nearestEnemy(from, range, eyeY) {
+  let best = null,
+    bd = range;
+  const eye = _v3.set(from.x, eyeY, from.z);
+  for (const e of G.enemies) {
+    if (e.dead) continue;
+    const d = d2D(e.g.position, from);
+    if (d < bd && los(eye, e.g.position.clone().setY(1.4))) ((bd = d), (best = e));
+  }
+  return best;
+}
+const _v3 = new V3();
+class SupportTank {
+  constructor(x, z, slot) {
+    const m = (this.m = makeTank());
+    this.g = m.g;
+    this.g.position.set(x, 0, z);
+    this.heading = this.g.rotation.y = Math.PI;
+    this.slot = slot;
+    this.key = "ARMOR";
+    const tag = makeTag(slot ? "RHINO-3" : "RHINO-2", "#d8c87a");
+    tag.position.y = 4.2;
+    this.g.add(tag);
+    G.scene.add(this.g);
+    Object.assign(this, { speed: 0, scanT: 0, fireCd: R(2, 4), target: null, hadTarget: false });
+  }
+  update(dt) {
+    const pos = this.g.position,
+      side = this.slot ? 1 : -1,
+      y = P.yaw;
+    // hold a slot 12 m behind and to the side of the player
+    const wx = P.pos.x + Math.sin(y) * 12 + Math.cos(y) * side * 9,
+      wz = P.pos.z + Math.cos(y) * 12 - Math.sin(y) * side * 9,
+      dx = wx - pos.x,
+      dz = wz - pos.z,
+      d = Math.hypot(dx, dz);
+    let want = 0;
+    if (d > 70) pos.set(wx, 0, wz);
+    else if (d > 7) {
+      const turn = angDiff(Math.atan2(dx, dz), this.heading);
+      this.heading += clamp(turn, -0.7 * dt, 0.7 * dt);
+      if (Math.abs(turn) < 0.7) want = d > 25 ? 7 : 3.5;
+    }
+    this.speed += (want - this.speed) * Math.min(1, dt * 1.5);
+    pos.x += Math.sin(this.heading) * this.speed * dt;
+    pos.z += Math.cos(this.heading) * this.speed * dt;
+    collide(pos, 2.6, 0);
+    this.g.rotation.y = this.heading;
+    for (const t of this.m.tracks) t.map && (t.map.offset.y -= this.speed * dt * 0.25);
+    if ((this.scanT -= dt) <= 0) {
+      this.scanT = 0.7;
+      this.target = nearestEnemy(pos, 80, 3);
+      if (this.target && !this.hadTarget) bark(this.key, "contact");
+      this.hadTarget = !!this.target;
+    }
+    const t = this.target;
+    if (t && !t.dead) {
+      const aim = angDiff(
+        Math.atan2(t.g.position.x - pos.x, t.g.position.z - pos.z) - this.heading,
+        this.m.turret.rotation.y,
+      );
+      this.m.turret.rotation.y += clamp(aim, -1.1 * dt, 1.1 * dt);
+      if ((this.fireCd -= dt) <= 0 && Math.abs(aim) < 0.08) {
+        this.fireCd = R(4, 6);
+        const muz = this.m.muzzle.getWorldPosition(new V3()),
+          hit = t.g.position.clone().add(new V3(R(-1.5, 1.5), 0.6, R(-1.5, 1.5)));
+        muzzleLight(muz);
+        puff(muz, T.smoke, 1.6, 1.4, 1);
+        tracer(muz, hit);
+        SND.boom(d2D(pos, P.pos) + 20, muz);
+        setTimeout(() => {
+          if (G.state !== "playing") return;
+          explode(hit, false, false, this.key);
+          if (t.dead) bark(this.key, "kill");
+        }, 180);
+      }
+    } else this.m.turret.rotation.y += angDiff(0, this.m.turret.rotation.y) * Math.min(1, dt);
+  }
+}
+class SupportHeli {
+  constructor(slot) {
+    const m = (this.m = makeHeliModel());
+    this.g = m.g;
+    m.blur.material.opacity = 0.3;
+    this.slot = slot;
+    this.key = "EAGLE";
+    this.ang = slot * Math.PI;
+    this.c = P.pos.clone();
+    const tag = makeTag(slot ? "EAGLE-2" : "EAGLE-1", "#8fd0ff");
+    tag.position.y = 3.6;
+    this.g.add(tag);
+    G.scene.add(this.g);
+    Object.assign(this, {
+      scanT: 0,
+      burst: 0,
+      burstT: 0,
+      gunCd: R(2, 4),
+      rocketCd: R(6, 9),
+      target: null,
+      hadTarget: false,
+    });
+  }
+  update(dt) {
+    const m = this.m,
+      g = this.g;
+    m.rotorG.rotation.y += dt * 30;
+    m.tailG.rotation.x += dt * 45;
+    // orbit 45 m around the squad at 30 m, banking into the turn
+    this.c.lerp(this.target && !this.target.dead ? this.target.g.position : P.pos, Math.min(1, dt * 0.3));
+    this.ang += dt * 0.22;
+    const r = 45,
+      x = this.c.x + Math.cos(this.ang) * r,
+      z = this.c.z + Math.sin(this.ang) * r;
+    g.position.set(x, 30 + this.slot * 6 + Math.sin(this.ang * 3) * 1.5, z);
+    g.rotation.set(0.12, Math.atan2(-Math.sin(this.ang), Math.cos(this.ang)), -0.25, "YXZ");
+    if ((this.scanT -= dt) <= 0) {
+      this.scanT = 0.6;
+      this.target = nearestEnemy(g.position, 110, g.position.y);
+      if (this.target && !this.hadTarget) bark(this.key, "contact");
+      this.hadTarget = !!this.target;
+    }
+    const t = this.target;
+    if (!t || t.dead) return;
+    const muz = m.muzzle.getWorldPosition(new V3());
+    if (this.burst > 0) {
+      if ((this.burstT -= dt) <= 0) {
+        this.burst--;
+        this.burstT = 0.09;
+        const hit = Math.random() < 0.3,
+          end = t.g.position.clone().add(new V3(hit ? 0 : R(-2, 2), hit ? 1.2 : 0.05, hit ? 0 : R(-2, 2)));
+        tracer(muz, end);
+        SND.rifle(d2D(g.position, P.pos) + 15, muz);
+        if (hit) {
+          t.damage(t.boss ? 20 : 40, false, end, this.key);
+          if (t.dead) bark(this.key, "kill");
+        } else puff(end, G.mission.ground === "sand" ? T.dust : T.smoke, 0.4, 0.6);
+      }
+    } else if ((this.gunCd -= dt) <= 0) ((this.burst = 10), (this.gunCd = R(3, 5)));
+    if ((this.rocketCd -= dt) <= 0) {
+      this.rocketCd = R(8, 12);
+      const from = (Math.random() < 0.5 ? m.muzzleL : m.muzzleR).getWorldPosition(new V3()),
+        to = t.g.position.clone().add(new V3(R(-2, 2), 0.3, R(-2, 2)));
+      SND.rocket();
+      tracer(from, to);
+      puff(from, T.smoke, 1.2, 1, 1);
+      setTimeout(() => G.state === "playing" && explode(to, false, false, this.key), 350);
     }
   }
 }
@@ -8215,7 +8498,7 @@ function groundDecal(x, y, z, size, map, grow = 0.15) {
     m.scale.setScalar(size * (1 - Math.pow(1 - t, 3)));
   });
 }
-function explode(pos, hurtPlayer = true, byPlayer = false) {
+function explode(pos, hurtPlayer = true, byPlayer = false, by = null) {
   if (MP.active && byPlayer) mpSend("boom", { x: pos.x, y: pos.y, z: pos.z });
   const dist = pos.distanceTo(P.pos);
   const gy = groundAt(pos.x, pos.z, pos.y + 0.5, 0.2);
@@ -8276,10 +8559,11 @@ function explode(pos, hurtPlayer = true, byPlayer = false) {
     if (e.dead) continue;
     const d = e.g.position.distanceTo(pos);
     if (d < 8) {
-      e.damage(220 * (1 - d / 8), false, e.g.position.clone().setY(1.2));
+      e.damage(220 * (1 - d / 8) * (by && e.boss ? 0.3 : 1), false, e.g.position.clone().setY(1.2), by); // bosses stay the player's fight
       if (byPlayer && e.dead) hitmarker(true);
     } else if (d < 30) e.alert();
   }
+  if (by) return; // support fire: never wrecks the player's vehicles or mission targets
   for (const v of G.vehicles || [])
     if (v.alive) {
       const d = v.pos.distanceTo(pos);
@@ -11537,6 +11821,30 @@ function loadMission(idx, forMenu = false) {
   (M.allies || []).forEach((k, i) =>
     G.allies.push(new Ally(k, M.start[0] + (i ? 3 : -3), M.start[1] + 3.5, i)),
   );
+  if (!forMenu) {
+    // the rest of the support team joins loud missions; fewer bodies on weak hardware
+    if (M.allies && M.allies.length && !M.alarm && !M.sea)
+      SQUAD.slice(0, { LOW: 1, HIGH: 3 }[quality] ?? 4).forEach((k, j) =>
+        G.allies.push(new Ally(k, M.start[0] + R(-5, 5), M.start[1] + 7 + j * 2, M.allies.length + j)),
+      );
+    const sup = SUPPORT[idx];
+    if (sup) {
+      const lim = quality === "LOW" ? 1 : 2;
+      for (let i = 0; i < Math.min(sup.tank || 0, lim); i++)
+        G.allies.push(new SupportTank(M.start[0] + (i ? 10 : -10), M.start[1] + 14, i));
+      for (let i = 0; i < Math.min(sup.heli || 0, lim); i++) G.allies.push(new SupportHeli(i));
+      setTimeout(
+        () =>
+          G.mission === M &&
+          !MP.active &&
+          radio([
+            ...(sup.heli ? [["EAGLE", "Eagle-1 on station. I have eyes on your sector, Ironclad."]] : []),
+            ...(sup.tank ? [["ARMOR", "Rhino-2 rolling with you. Point and we shoot."]] : []),
+          ]),
+        9000,
+      );
+    }
+  }
   barkT = 0;
   SEA.under = false;
   if (!forMenu && !M.alarm) warAmbience(M);
