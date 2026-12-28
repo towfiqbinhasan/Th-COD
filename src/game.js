@@ -7587,6 +7587,7 @@ function autoQuality() {
       ext = gl.getExtension("WEBGL_debug_renderer_info"),
       gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "";
     if (
+      (navigator.maxTouchPoints > 0 && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) || // phones
       /swiftshader|llvmpipe|software|intel|mali|adreno|powervr|vivante/i.test(gpu) ||
       (navigator.hardwareConcurrency || 8) <= 4 ||
       (navigator.deviceMemory || 8) <= 4
@@ -8122,7 +8123,7 @@ INTEL.push(
     ],
   },
 );
-const CREDITS_HTML = `<div class="credits"><img src="assets/th-logo.png" alt="TH logo" /><div><small>A GAME DESIGNED BY</small><b>MD. TOWFIQ BIN HASAN</b><a href="https://towfiqbinhasan.com" target="_blank" rel="noopener">towfiqbinhasan.com</a></div></div>`;
+const CREDITS_HTML = `<div class="credits"><img src="assets/th-logo.png" alt="TH logo" /><div><small>DEVELOPED BY TH TEAM · DESIGNED BY</small><b>MD. TOWFIQ BIN HASAN</b><a href="https://towfiqbinhasan.com" target="_blank" rel="noopener">towfiqbinhasan.com</a></div></div>`;
 const ACT3_EPILOGUE =
   "Task Force Ironclad was stood down for the second time. Manta got her boat back with one torpedo still aboard and a long list of complaints. Karim went home to Chattogram for a month and watched the cargo ships come in at dawn, the way he had as a boy.";
 const FINAL_SECRET =
@@ -11790,17 +11791,21 @@ if (TOUCH) {
 }
 
 await (async () => {
+  // LOW (phones, old PCs) loads 1K textures and skips the HDR skies: ~4 MB instead of ~42 MB, and no
+  // float-texture/PMREM work at startup — that load was what froze weak machines on the loading screen
+  const lite = quality === "LOW",
+    texDir = lite ? "assets/tex/lo/" : "assets/tex/";
   const tl = new THREE.TextureLoader(),
     rl = new RGBELoader().setDataType(THREE.FloatType);
   await Promise.all(
     ["sand", "dirt", "concrete", "plaster", "wall", "metal", "paint", "wood", "asphalt"].map(async (k) => {
       try {
         const [d, n, r] = await Promise.all(
-          ["diff", "nor", "rough"].map((m) => tl.loadAsync(`assets/tex/${k}_${m}.jpg`)),
+          ["diff", "nor", "rough"].map((m) => tl.loadAsync(`${texDir}${k}_${m}.jpg`)),
         );
         for (const t of [d, n, r]) {
           t.wrapS = t.wrapT = THREE.RepeatWrapping;
-          t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+          t.anisotropy = lite ? 2 : renderer.capabilities.getMaxAnisotropy();
         }
         d.colorSpace = THREE.SRGBColorSpace;
         d.userData.nor = n;
@@ -11812,7 +11817,7 @@ await (async () => {
     }),
   );
   await Promise.all(
-    ["noon", "dawn", "dusk"].map(async (k) => {
+    (lite ? [] : ["noon", "dawn", "dusk"]).map(async (k) => {
       try {
         const t = await rl.loadAsync(`assets/hdri/${k}.hdr`);
         t.mapping = THREE.EquirectangularReflectionMapping;

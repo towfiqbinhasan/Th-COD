@@ -24,7 +24,7 @@ Free-for-all for up to 8 players, built on [Supabase](https://supabase.com) (ema
 2. Under **Authentication → Providers → Email**, turn off "Confirm email" if players should be able to play right after signing up.
 3. Copy the Project URL and the `anon` public key into `SB_URL` / `SB_KEY` near the `ONLINE MULTIPLAYER` section of `src/game.js`.
 
-Designed by **MD. TOWFIQ BIN HASAN** — [towfiqbinhasan.com](https://towfiqbinhasan.com)
+Developed by **TH Team** · Designed by **MD. TOWFIQ BIN HASAN** — [towfiqbinhasan.com](https://towfiqbinhasan.com)
 
 ## Android app
 
