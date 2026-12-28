@@ -26,6 +26,8 @@ Free-for-all for up to 8 players, built on [Supabase](https://supabase.com) (ema
 
 Developed by **TH Team** · Designed by **MD. TOWFIQ BIN HASAN** — [towfiqbinhasan.com](https://towfiqbinhasan.com)
 
+Soldier face: "Lee Perry-Smith" head scan by Infinite-Realities, licensed CC BY 3.0 (via the three.js examples).
+
 ## Android app
 
 `android/` is a tiny full-screen WebView app around the live site, so it always runs the latest version

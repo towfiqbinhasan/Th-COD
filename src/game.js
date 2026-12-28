@@ -6249,6 +6249,20 @@ function equipGear(root, o) {
     );
     part(head, ...rb(0.04, 0.03, 0.02, 0.004), M.frame, 0, 0.19, 0.11); // NVG mount
   }
+  if (o.cap) {
+    part(
+      head,
+      "gWatchCap",
+      () => new THREE.SphereGeometry(0.1, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      M.knit,
+      0,
+      CAP.y,
+      CAP.z,
+      CAP.sx,
+      CAP.sy,
+      CAP.sz,
+    );
+  }
   if (o.glasses) {
     for (const s of [-1, 1]) {
       part(head, ...rb(0.046, 0.026, 0.008, 0.004), M.lens, s * 0.031, 0.103, 0.094, 1, 1, 1, 0, s * 0.12);
@@ -6382,6 +6396,57 @@ function worldAR() {
   r.userData.muzzle = ar.muzzle;
   return r;
 }
+// ---- real faces: a scanned human head (Lee Perry-Smith, Infinite-Realities, CC BY 3.0) replaces the
+// model's helmet-visor head. Loaded on HIGH and above only; LOW keeps the original head.
+let FACE = null;
+const FACE_TINTS = ["#e9d2c2", "#e0bea4", "#cc9f80", "#ad7d5c", "#8a5c40", "#694432"];
+async function loadFace(tl) {
+  const [g, col, nor] = await Promise.all([
+    new GLTFLoader().loadAsync("assets/face/head.glb"),
+    tl.loadAsync("assets/face/head_col.jpg"),
+    tl.loadAsync("assets/face/head_nor.jpg"),
+  ]);
+  let src;
+  g.scene.traverse((o) => o.isMesh && (src = o.geometry));
+  // keep head + neck, drop the scanned shoulders (the uniform collar hides the cut)
+  const p = src.attributes.position,
+    idx = src.index.array,
+    keep = [],
+    ok = (i) => p.getY(i) > FACE_CUT.y && Math.abs(p.getX(i)) < FACE_CUT.x;
+  for (let i = 0; i < idx.length; i += 3)
+    if (ok(idx[i]) && ok(idx[i + 1]) && ok(idx[i + 2])) keep.push(idx[i], idx[i + 1], idx[i + 2]);
+  const geo = src.clone();
+  geo.setIndex(keep);
+  geo.scale(FACE_FIT.s, FACE_FIT.s, FACE_FIT.s).translate(0, FACE_FIT.y, FACE_FIT.z);
+  geo.computeBoundingSphere();
+  col.colorSpace = THREE.SRGBColorSpace;
+  return { geo, col, nor, mats: {} };
+}
+const CAP = { y: 0.12, z: -0.012, sx: 0.92, sy: 0.85, sz: 1.08 };
+const FACE_CUT = { y: -2.3, x: 2.3 }, // in scan units
+  FACE_FIT = { s: 0.042, y: 0.025, z: -0.006 }; // scan units -> head-bone metres
+function addFace(root, head, gear) {
+  if (!FACE || !head || gear.mask) return;
+  const tint = pick(FACE_TINTS),
+    m = (FACE.mats[tint] ||= new THREE.MeshStandardMaterial({
+      map: FACE.col,
+      normalMap: FACE.nor,
+      color: tint,
+      roughness: 0.66,
+      metalness: 0,
+    }));
+  // collapse the original head (and its visor) into the neck, then undo that scale for everything we mount
+  const k = 0.002;
+  head.scale.setScalar(k);
+  for (const c of head.children) if (!c.isBone) c.scale.multiplyScalar(1 / k);
+  const fg = new THREE.Group();
+  fg.scale.setScalar(100 / k);
+  const f = new THREE.Mesh(FACE.geo, m);
+  f.castShadow = f.receiveShadow = true;
+  f.frustumCulled = false;
+  fg.add(f);
+  head.add(fg);
+}
 const RIFLE_POSE = { p: [0, 0.12, 0.04], r: [Math.PI / 2, 0, 0] };
 function makeRealSoldier(st) {
   const root = SkeletonUtils.clone(SOLDIER.scene),
@@ -6407,7 +6472,11 @@ function makeRealSoldier(st) {
   acts.Idle.play();
   mixer.update(Math.random() * 3);
   // operators carry the AR; militia keep their wooden-stock rifles
-  equipGear(root, st.gear || { vest: rnd() < 0.6, headset: rnd() < 0.25 });
+  const gear = { ...(st.gear || { vest: rnd() < 0.6, headset: rnd() < 0.25 }) };
+  // the scan's eyes are closed, so every bare face gets ballistic eye-pro; bare scalps get a watch cap
+  if (FACE && !gear.mask) ((gear.glasses = true), (gear.cap = !gear.helmet));
+  equipGear(root, gear);
+  addFace(root, bone("Head"), gear);
   const rifle = st.ar ? worldAR() : makeEnemyRifle(),
     hand = bone("RightHand");
   hand.add(rifle);
@@ -8123,7 +8192,7 @@ INTEL.push(
     ],
   },
 );
-const CREDITS_HTML = `<div class="credits"><img src="assets/th-logo.png" alt="TH logo" /><div><small>DEVELOPED BY TH TEAM · DESIGNED BY</small><b>MD. TOWFIQ BIN HASAN</b><a href="https://towfiqbinhasan.com" target="_blank" rel="noopener">towfiqbinhasan.com</a></div></div>`;
+const CREDITS_HTML = `<div class="credits"><img src="assets/th-logo.png" alt="TH logo" /><div><small>DEVELOPED BY TH TEAM · DESIGNED BY</small><b>MD. TOWFIQ BIN HASAN</b><a href="https://towfiqbinhasan.com" target="_blank" rel="noopener">towfiqbinhasan.com</a><small>Head scan: Lee Perry-Smith by Infinite-Realities (CC BY 3.0)</small></div></div>`;
 const ACT3_EPILOGUE =
   "Task Force Ironclad was stood down for the second time. Manta got her boat back with one torpedo still aboard and a long list of complaints. Karim went home to Chattogram for a month and watched the cargo ships come in at dawn, the way he had as a boy.";
 const FINAL_SECRET =
@@ -10476,7 +10545,7 @@ function muzzleLight(pos) {
 function lock() {
   if (TOUCH) {
     // no pointer lock on touch screens: "resume" just unpauses
-    if (G.state === "paused") (G.state = "playing"), show(null);
+    if (G.state === "paused") ((G.state = "playing"), show(null));
     return;
   }
   const p = renderer.domElement.requestPointerLock();
@@ -10784,7 +10853,7 @@ function setupMenuHero() {
   const hero = makeRealSoldier({
     tints: ["#5c6c80"], // blue-grey cancels the brown base texture → charcoal black-ops
     ar: true,
-    gear: { mask: true, glasses: true, headset: true, vest: true },
+    gear: { headset: true, vest: true }, // bare face on the poster: the scanned head reads best unmasked
   });
   hero.group.position.set(3, 0, 70);
   // studio-style lighting: cool key from the camera side, warm fire-coloured rim from behind
@@ -11090,7 +11159,10 @@ function loop() {
     updateFX(dt);
   } else if (G.state === "menu") {
     G.time = (G.time || 0) + dt;
-    if (G.menuHero) {
+    if (window.__camOv) {
+      camera.position.copy(__camOv.p); // test hook: close-up checks of faces/gear
+      camera.lookAt(__camOv.t);
+    } else if (G.menuHero) {
       // poster framing: operator on the right third, slow handheld drift
       const s = Math.sin(G.time * 0.25);
       camera.position.set(3.0 + s * 0.1, 1.5, 72.2);
@@ -11278,7 +11350,7 @@ function renderRooms() {
   const rooms = {};
   for (const list of Object.values(MP.lobby.presenceState()))
     for (const p of list)
-      if (p.room) (rooms[p.room] ||= { map: p.map, n: 0, names: [] }).n++, rooms[p.room].names.push(p.name);
+      if (p.room) ((rooms[p.room] ||= { map: p.map, n: 0, names: [] }).n++, rooms[p.room].names.push(p.name));
   if (INVITE && !MP.active && rooms[INVITE] && rooms[INVITE].n < MP_MAX) {
     const code = INVITE;
     INVITE = null;
@@ -11380,7 +11452,7 @@ function mpRespawn() {
     let d = 1e9;
     for (const r of MP.remotes.values()) if (!r.dead) d = Math.min(d, s.distanceTo(r.g.position));
     d += Math.random() * 8;
-    if (d > bd) (bd = d), (best = s);
+    if (d > bd) ((bd = d), (best = s));
   }
   P.pos.copy(best);
   P.vel.set(0, 0, 0);
@@ -11674,8 +11746,8 @@ window.ifBack = () => {
     mouse.left = mouse.right = false;
     return true;
   }
-  if (G.state === "cutscene") return endCutscene(), true;
-  if (G.state === "paused") return lock(), true;
+  if (G.state === "cutscene") return (endCutscene(), true);
+  if (G.state === "paused") return (lock(), true);
   if (G.state === "mpdead") return true;
   const open = ["brief", "dossier", "intelArch", "mp", "end"].find(
     (id) => !$(id).classList.contains("hidden"),
@@ -11692,7 +11764,7 @@ window.ifBack = () => {
 const TOUCH =
   matchMedia("(pointer: coarse)").matches ||
   (navigator.maxTouchPoints > 0 && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
-if (TOUCH) document.body.classList.add("touch"), ($("skip").textContent = "TAP · SKIP ▸");
+if (TOUCH) (document.body.classList.add("touch"), ($("skip").textContent = "TAP · SKIP ▸"));
 if (/; wv\)/.test(navigator.userAgent)) $("getApk").remove(); // already inside the Android app
 const TP = new Map(); // pointerId -> { kind: "stick" | "look" | "btn", x, y, ox, oy, key }
 const tKey = (code, down) => dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code }));
@@ -11844,10 +11916,15 @@ await (async () => {
     }),
   );
 })();
+if (quality !== "LOW")
+  FACE = await loadFace(new THREE.TextureLoader()).catch((e) => (console.warn("face", e), null));
 SOLDIER = await new GLTFLoader().loadAsync("assets/soldier.glb").catch((e) => {
   console.warn("Soldier model failed to load, using fallback", e);
   return null;
 });
+// clips key every bone's scale; drop the head's so addFace() can keep the original head collapsed
+if (SOLDIER && FACE)
+  for (const c of SOLDIER.animations) c.tracks = c.tracks.filter((t) => !/Head\.scale$/.test(t.name));
 makeTextures();
 buildViewmodels();
 setupComposer();
@@ -11871,6 +11948,7 @@ window.__dbg = {
   explode,
   V3,
   houses: () => G.houses,
+  FACE: () => FACE,
   camera,
   MP,
   useSB: (c) => (SB = c), // tests swap in a fake realtime client
