@@ -1586,3 +1586,8 @@ body.touch #radar {
     display: none;
   }
 }
+
+#getApk {
+  display: inline-block;
+  text-decoration: none;
+}

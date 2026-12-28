@@ -11664,12 +11664,35 @@ addEventListener("keydown", (e) => {
   if (e.code === "Tab" && MP.active) e.preventDefault();
 });
 
+// Android app back button (android/MainActivity.java): true = handled in the game, false = let the app close
+window.ifBack = () => {
+  if (G.state === "playing") {
+    G.state = "paused";
+    show("pause");
+    for (const c in keys) keys[c] = false;
+    mouse.left = mouse.right = false;
+    return true;
+  }
+  if (G.state === "cutscene") return endCutscene(), true;
+  if (G.state === "paused") return lock(), true;
+  if (G.state === "mpdead") return true;
+  const open = ["brief", "dossier", "intelArch", "mp", "end"].find(
+    (id) => !$(id).classList.contains("hidden"),
+  );
+  if (!open) return false;
+  open === "end" || open === "brief" ? toMenu() : show("menu");
+  return true;
+};
 // ======================= TOUCH CONTROLS (phones, tablets, the Android app) =======================
 // Left thumb: floating joystick (push far forward = sprint). Right thumb: drag anywhere to look;
 // the FIRE button also steers while held, like most mobile shooters. Buttons replay the keyboard
 // keys, so every keyboard action (vehicles, interact, grenades…) works unchanged.
-const TOUCH = matchMedia("(pointer: coarse)").matches;
-if (TOUCH) document.body.classList.add("touch");
+// some Android WebViews report a "fine" pointer even on a touchscreen, so the user agent counts too
+const TOUCH =
+  matchMedia("(pointer: coarse)").matches ||
+  (navigator.maxTouchPoints > 0 && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
+if (TOUCH) document.body.classList.add("touch"), ($("skip").textContent = "TAP · SKIP ▸");
+if (/; wv\)/.test(navigator.userAgent)) $("getApk").remove(); // already inside the Android app
 const TP = new Map(); // pointerId -> { kind: "stick" | "look" | "btn", x, y, ox, oy, key }
 const tKey = (code, down) => dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code }));
 function setStick(dx, dy) {
