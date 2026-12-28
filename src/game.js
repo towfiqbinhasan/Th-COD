@@ -9,6 +9,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+import { Reflector } from "three/addons/objects/Reflector.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
@@ -1352,6 +1353,127 @@ const TIMES = {
   },
 };
 
+// Planar reflections (water, pools, rain puddles): a second camera mirrored under the plane renders the
+// scene into a texture. Ripples, Fresnel, fog and a soft noisy edge are added here. HIGH and up only.
+const MirrorShader = {
+  uniforms: THREE.UniformsUtils.merge([
+    THREE.UniformsLib.fog,
+    {
+      color: { value: null },
+      tDiffuse: { value: null },
+      textureMatrix: { value: null },
+      time: { value: 0 },
+      ripple: { value: 0.01 },
+      edge: { value: 0 },
+      strength: { value: 0.9 },
+    },
+  ]),
+  vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW; varying vec2 vL;
+    #include <common>
+    #include <fog_pars_vertex>
+    void main() {
+      vUv = textureMatrix * vec4(position, 1.0); vL = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz;
+      vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+    }`,
+  fragmentShader: `uniform vec3 color; uniform sampler2D tDiffuse; uniform float time, ripple, edge, strength;
+    varying vec4 vUv; varying vec3 vW; varying vec2 vL;
+    #include <common>
+    #include <fog_pars_fragment>
+    void main() {
+      vec2 w = vec2(sin(vW.x * 0.9 + time * 1.3) + sin(vW.z * 1.7 - time * 1.1),
+                    cos(vW.z * 0.8 + time) + sin(vW.x * 1.9 + vW.z * 0.6 + time * 0.7)) * ripple;
+      vec4 p = vUv; p.xy += w * p.w;
+      vec3 refl = texture2DProj(tDiffuse, p).rgb;
+      vec3 V = normalize(cameraPosition - vW);
+      float fr = 0.04 + 0.96 * pow(1.0 - clamp(V.y, 0.0, 1.0), 5.0);
+      vec3 col = mix(color, refl, clamp(strength * (0.3 + 0.7 * fr), 0.0, 1.0));
+      float a = 1.0;
+      if (edge > 0.0) {
+        float n = sin(vW.x * 3.1) * sin(vW.z * 2.7) * 0.06 + sin(vW.x * 7.3 + vW.z * 5.9) * 0.03;
+        // shallow water: looking down you see the (lit) ground through it, at grazing angles the mirror
+        a = smoothstep(0.5, 0.5 - edge, length(vL - 0.5) + n) * mix(0.45, 1.0, fr);
+      }
+      gl_FragColor = vec4(col, a);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      #include <fog_fragment>
+    }`,
+};
+let MIRROR_FRAME = 0,
+  MIRRORING = false;
+const MIRRORS = [];
+// geometry lies in XY and is laid flat here; returns null on LOW so callers keep their plain material
+function makeMirror(geometry, color, o = {}) {
+  if (quality === "LOW") return null;
+  const k = quality === "HIGH" ? 0.5 : 0.75,
+    pr = renderer.getPixelRatio();
+  const m = new Reflector(geometry, {
+    color,
+    textureWidth: Math.round(innerWidth * pr * k),
+    textureHeight: Math.round(innerHeight * pr * k),
+    clipBias: 0.003,
+    multisample: 0,
+    shader: MirrorShader,
+  });
+  const u = m.material.uniforms;
+  u.time = WIND; // shared clock, already advanced every frame
+  u.ripple.value = o.ripple ?? 0.01;
+  u.edge.value = o.edge ?? 0;
+  u.strength.value = o.strength ?? 0.9;
+  m.material.fog = true;
+  if (o.edge) Object.assign(m.material, { transparent: true, depthWrite: false });
+  m.rotation.x = -Math.PI / 2;
+  m.renderOrder = 1;
+  // render the mirror view once per frame only (GTAO/DOF re-render the scene) and never inside another mirror
+  const draw = m.onBeforeRender;
+  m.onBeforeRender = function (...a) {
+    if (MIRRORING || m.userData.f === MIRROR_FRAME) return;
+    m.userData.f = MIRROR_FRAME;
+    MIRRORING = true;
+    draw.apply(this, a);
+    MIRRORING = false;
+  };
+  MIRRORS.push(m);
+  return m;
+}
+// harbour / lake water: a real mirror on HIGH+, the old dark glossy plane on LOW
+function waterPlane(L, w, d, x, z, col) {
+  const m = makeMirror(new THREE.PlaneGeometry(w, d), col, { ripple: 0.004, strength: 0.85 });
+  if (m) {
+    m.position.set(x, 0.08, z);
+    return L.deco(m);
+  }
+  const p = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, d),
+    new THREE.MeshStandardMaterial({
+      color: col,
+      roughness: 0.06,
+      metalness: 0.7,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -16,
+    }),
+  );
+  p.rotation.x = -Math.PI / 2;
+  p.position.set(x, 0.08, z);
+  return L.deco(p);
+}
+// Fake volumetric light: an open additive cone under a lamp, brightest at the bulb, soft at the rim
+const CONE_MAT = new THREE.ShaderMaterial({
+  uniforms: { col: { value: new THREE.Color(1, 0.8, 0.55) } },
+  vertexShader: `varying float vY; varying vec3 vN, vV;
+    void main() { vY = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform vec3 col; varying float vY; varying vec3 vN, vV;
+    void main() { float rim = pow(abs(dot(normalize(vN), normalize(vV))), 1.5);
+      gl_FragColor = vec4(col * rim * vY * vY * 0.22, 1.0); }`,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide,
+});
+
 // Weathering in world space: dirt splashed up the base, rain streaks running down, sun-bleached tops
 function grime(m) {
   m.onBeforeCompile = (sh) => {
@@ -1960,6 +2082,17 @@ function makeLevel(scene) {
       const l = new THREE.PointLight(0xffc98a, 60, 30, 2);
       l.position.set(x, 4.8, z);
       scene.add(l);
+      // light shaft under the bulb (open cone, uv.y = 1 at the top)
+      if (quality !== "LOW")
+        L.deco(
+          mesh(
+            geo("lcone", () => new THREE.CylinderGeometry(0.2, 2.6, 4.9, 20, 1, true)),
+            CONE_MAT,
+            x,
+            2.5,
+            z,
+          ),
+        ).castShadow = false;
     }
   };
   L.table = (x, z, id, label) => {
@@ -4148,10 +4281,24 @@ function makeLevel(scene) {
       im.receiveShadow = true;
       scene.add(im);
     };
+    // after dark some rooms are lit: warm emissive panes (HDR, so bloom picks them up)
+    const litK = { night: 0.3, dusk: 0.18 }[L.time] || 0,
+      lit = new Set(L.inst.win.filter(() => R(0, 1) < litK));
     inst(
       geo("win", () => new THREE.BoxGeometry(1.0, 1.3, 0.12)),
       winMat,
-      L.inst.win,
+      L.inst.win.filter((w) => !lit.has(w)),
+      false,
+    );
+    inst(
+      geo("win", () => new THREE.BoxGeometry(1.0, 1.3, 0.12)),
+      (MAT.litWin ||= new THREE.MeshStandardMaterial({
+        color: "#2a2116",
+        roughness: 0.3,
+        emissive: "#ffb066",
+        emissiveIntensity: 2.2,
+      })),
+      [...lit],
       false,
     );
     inst(
@@ -4866,20 +5013,7 @@ const MISSIONS = [
     ],
     build(L) {
       // dark water beyond the quay
-      const water = new THREE.Mesh(
-        new THREE.PlaneGeometry(700, 320),
-        new THREE.MeshStandardMaterial({
-          color: "#0a1820",
-          roughness: 0.06,
-          metalness: 0.7,
-          polygonOffset: true,
-          polygonOffsetFactor: -4,
-          polygonOffsetUnits: -16,
-        }),
-      );
-      water.rotation.x = -Math.PI / 2;
-      water.position.set(0, 0.08, -222);
-      L.deco(water);
+      waterPlane(L, 700, 320, 0, -222, "#0a1820");
       L.blocker(0, -61, 600, 4, 1.5); // quay edge
       // the Al-Mansur
       const hull = mat("#3a1f1c", 0.7, 0.4),
@@ -6346,20 +6480,7 @@ MISSIONS.push(
       "Her bodyguard is Anton Kral, called Cerberus. He does not sleep. This is the final mission of the campaign.",
     ],
     build(L) {
-      const water = new THREE.Mesh(
-        new THREE.PlaneGeometry(700, 300),
-        new THREE.MeshStandardMaterial({
-          color: "#0a1620",
-          roughness: 0.05,
-          metalness: 0.75,
-          polygonOffset: true,
-          polygonOffsetFactor: -4,
-          polygonOffsetUnits: -16,
-        }),
-      );
-      water.rotation.x = -Math.PI / 2;
-      water.position.set(0, 0.08, -230);
-      L.deco(water);
+      waterPlane(L, 700, 300, 0, -230, "#0a1620");
       L.blocker(0, -82, 600, 4, 1.5);
       const wc = "#e6dfd0",
         cz = -30,
@@ -6376,6 +6497,10 @@ MISSIONS.push(
       L.courtyard(0, -24, 26);
       const pool = mat("#2a7aa0", 0.05, 0.2);
       L.box(0, 0.05, -24, 10, 0.1, 5, pool, false);
+      // second mirror in this level (the harbour is the first), so only on ULTRA+
+      const pm =
+        quality !== "HIGH" && makeMirror(new THREE.PlaneGeometry(9.8, 4.8), "#1d5a78", { ripple: 0.006 });
+      if (pm) (pm.position.set(0, 0.105, -24), L.deco(pm));
       L.table(-8, -34, "ledger", "copy the Board's ledger");
       L.shed(-60, -66);
       L.box(-60, 0.4, -76, 6, 0.3, 10, texMat(T.wood, "#6a4a30", [2, 2]));
@@ -9074,14 +9199,20 @@ const GradeShader = {
     sunVis: { value: 0 },
     aspect: { value: 1.78 },
     rays: { value: 1 },
+    shadowCol: { value: new V3(0, 0, 0) },
+    highCol: { value: new V3(0, 0, 0) },
   },
   vertexShader:
     "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 tint; uniform float sat, contrast, vig, grain, time, dmg, sunVis, aspect, rays; uniform vec2 sunPos; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 tint; uniform float sat, contrast, vig, grain, time, dmg, sunVis, aspect, rays; uniform vec2 sunPos; uniform vec3 shadowCol, highCol; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){ vec2 uv = vUv; vec4 c = texture2D(tDiffuse, uv);
       if (dmg > 0.0){ vec2 o = (uv - 0.5) * 0.008 * dmg; c.r = texture2D(tDiffuse, uv + o).r; c.b = texture2D(tDiffuse, uv - o).b; }
       vec3 col = c.rgb * tint; float l = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(vec3(l), col, sat - dmg * 0.7); col = (col - 0.5) * contrast + 0.5;
+      // split toning: tint shadows and highlights separately (teal-orange film look), then a soft filmic shoulder
+      float lum = clamp(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+      col += shadowCol * (1.0 - smoothstep(0.0, 0.5, lum)) + highCol * smoothstep(0.45, 1.0, lum);
+      col = col / (1.0 + max(col - 0.85, 0.0) * 0.4);
       if (sunVis > 0.001) {
         vec2 a = vec2(aspect, 1.0), d = (uv - sunPos) * a;
         col += vec3(1.0, 0.86, 0.62) * sunVis * (0.3 / (1.0 + dot(d, d) * 70.0) + 0.05 * smoothstep(0.5, 0.0, abs(d.x)) / (1.0 + abs(d.y) * 300.0));
@@ -9159,7 +9290,7 @@ function applyQuality() {
   bloomPass.enabled = q.bloom;
   smaaPass.enabled = q.smaa;
   aoPass.enabled = !!q.ao;
-  gradePass.uniforms.rays.value = q.ao ? 1 : 0; // skipped on LOW for speed
+  gradePass.uniforms.rays.value = q.ao ? 1 : q.bloom ? 0.7 : 0; // sun shafts; LOW renders without the composer
   if (G.sun && G.sun.castShadow !== q.shadow > 0) {
     // turning shadows on/off changes every lit shader, so they recompile once
     G.sun.castShadow = q.shadow > 0;
@@ -11582,6 +11713,7 @@ function loadMission(idx, forMenu = false) {
   M.baseTime ??= M.time;
   M.time = !forMenu && timeOfDay !== "MISSION" ? timeOfDay.toLowerCase() : M.baseTime;
   seed(idx * 977 + 13);
+  MIRRORS.splice(0).forEach((m) => m.dispose());
   PERF.cool = 8;
   FX.length = 0;
   decals.length = 0;
@@ -11599,6 +11731,29 @@ function loadMission(idx, forMenu = false) {
   gradePass.uniforms.sat.value = GR[1];
   gradePass.uniforms.contrast.value = GR[2];
   gradePass.uniforms.vig.value = GR[3];
+  const SPLIT = {
+    dawn: [
+      [-0.01, 0.005, 0.03],
+      [0.035, 0.015, -0.02],
+    ],
+    noon: [
+      [-0.01, 0.0, 0.02],
+      [0.02, 0.012, -0.012],
+    ],
+    dusk: [
+      [0.0, -0.005, 0.03],
+      [0.025, 0.01, -0.02],
+    ],
+    night: [
+      [-0.012, 0.004, 0.03],
+      [0.0, 0.01, 0.02],
+    ],
+  }[M.time];
+  gradePass.uniforms.shadowCol.value.set(...SPLIT[0]);
+  gradePass.uniforms.highCol.value.set(...SPLIT[1]);
+  // emissive bloom: after dark the threshold drops so lamps, lit windows and muzzle flashes glow
+  const BL = { night: [0.75, 0.6, 0.85], dusk: [0.45, 0.55, 1.1] }[M.time] || [0.3, 0.5, 1.4];
+  [bloomPass.strength, bloomPass.radius, bloomPass.threshold] = BL;
   const hemi = new THREE.HemisphereLight(tm.hemi[0], tm.hemi[1], tm.hemi[2]);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(tm.sun, tm.int);
@@ -11660,7 +11815,10 @@ function loadMission(idx, forMenu = false) {
     scene.add(moon);
   }
   const gt = T[M.ground];
-  const gm = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), groundify(pbrSimple(gt, { roughness: 1 })));
+  const gm = new THREE.Mesh(
+    new THREE.PlaneGeometry(320, 320),
+    groundify(pbrSimple(gt, { roughness: M.time === "night" ? 0.62 : 1 })),
+  ); // rain-wet ground at night: lower roughness so lamps leave glossy streaks
   gt.repeat.set(80, 80);
   if (gt.userData.nor) {
     gt.userData.nor.repeat.set(80, 80);
@@ -11718,6 +11876,7 @@ function loadMission(idx, forMenu = false) {
   }
   const L = makeLevel(scene);
   L.night = M.time === "night";
+  L.time = M.time;
   let ocean = null;
   if (M.sea) {
     ocean = makeOcean(M.time === "night");
@@ -11725,6 +11884,28 @@ function loadMission(idx, forMenu = false) {
   }
   M.build(L);
   L.finish();
+  // rain puddles on night maps: one merged mirror, only on open ground (nothing solid above the spot)
+  if (M.time === "night" && !M.sea && !MIRRORS.length && quality !== "LOW") {
+    const disks = [],
+      ray = new THREE.Raycaster(),
+      down = new V3(0, -1, 0);
+    for (let tries = 0; disks.length < 14 && tries < 90; tries++) {
+      const x = R(-55, 55),
+        z = R(-55, 55);
+      ray.set(new V3(x, 30, z), down);
+      const hit = ray.intersectObject(L.solid, true)[0];
+      if (hit && hit.point.y > 0.05) continue;
+      disks.push(new THREE.CircleGeometry(R(1.2, 3.4), 24).scale(1, R(0.5, 1), 1).translate(x, -z, 0));
+    }
+    const pm =
+      disks.length &&
+      makeMirror(BufferGeometryUtils.mergeGeometries(disks), "#0b0e12", {
+        ripple: 0.004,
+        edge: 0.14,
+        strength: 0.8,
+      });
+    if (pm) ((pm.position.y = 0.025), scene.add(pm));
+  }
   if (!forMenu) placeIntel(L, idx);
   if (M.ground !== "concrete") {
     const n = QUALITY[quality].grass,
@@ -12750,6 +12931,7 @@ function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, clock.getDelta());
   WIND.value += dt;
+  MIRROR_FRAME++;
   fpsTick();
   updateAudioFX(dt);
   if (G.flashPool)
@@ -13669,6 +13851,7 @@ window.__P = P;
 
 window.__dbg = {
   FX,
+  MIRRORS,
   decals,
   music: () => MUSIC && MUSIC.mode,
   startObjective,
