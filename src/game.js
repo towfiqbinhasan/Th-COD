@@ -1522,7 +1522,14 @@ function makeLevel(scene) {
           );
     }
     const floors = Math.max(1, Math.floor(h / 3.1)),
-      doorFace = Math.floor(rnd() * 4);
+      doorFace = Math.floor(rnd() * 4),
+      shutCol = rnd() < 0.5;
+    if (!o.plain && !o.ruin && h > 4)
+      for (const [qx, qz] of [
+        [x + w / 2 + 0.08, z + d / 2 + 0.08],
+        [x - w / 2 - 0.08, z - d / 2 - 0.08],
+      ])
+        if (rnd() < 0.6) pushInst(L.inst.pipeV, qx, h / 2, qz, 0, 1, h, 1);
     const faces = [
       [0, d / 2 + 0.04, 0, w],
       [0, -d / 2 - 0.04, Math.PI, w],
@@ -1551,6 +1558,15 @@ function makeLevel(scene) {
           if (rnd() < 0.15) continue;
           pushInst(L.inst.win, px, f * 3.1 + 1.7, pz, ry);
           pushInst(L.inst.sill, px, f * 3.1 + 1.05, pz, ry);
+          if (o.plain) continue;
+          // stone lintel over every window, painted wooden shutters on some
+          pushInst(L.inst.lintel, px, f * 3.1 + 2.43, pz, ry);
+          if (rnd() < 0.3) {
+            const list = shutCol ? L.inst.shutG : L.inst.shutB,
+              open = rnd() < 0.6 ? 0.78 : 0.28;
+            for (const k of [-1, 1])
+              pushInst(list, px + k * open * cs, f * 3.1 + 1.7, pz - k * open * sn, ry);
+          }
         }
       }
     });
@@ -2353,6 +2369,10 @@ function makeLevel(scene) {
     red: [],
     white: [],
     awn: [],
+    lintel: [],
+    shutG: [],
+    shutB: [],
+    pipeV: [],
   });
   const shopNames = [
     ["SAHEL TEA HOUSE", "#2f5d73"],
@@ -4090,6 +4110,21 @@ function makeLevel(scene) {
         }),
       })),
       L.inst.awn,
+    );
+    inst(
+      geo("lintelG", () => new THREE.BoxGeometry(1.35, 0.16, 0.16)),
+      (MAT.trim ||= texMat(T.wall, "#a89b84", [3, 0.4])),
+      L.inst.lintel,
+      false,
+    );
+    const shutGeo = geo("shutG", () => new THREE.BoxGeometry(0.52, 1.32, 0.05));
+    inst(shutGeo, (MAT.shutG ||= texMat(T.wood, "#3f6a4a", [0.5, 1], 0.8)), L.inst.shutG, false);
+    inst(shutGeo, (MAT.shutB ||= texMat(T.wood, "#3a5a7a", [0.5, 1], 0.8)), L.inst.shutB, false);
+    inst(
+      geo("pipeVG", () => new THREE.CylinderGeometry(0.06, 0.06, 1, 8)),
+      mat("#6a6660", 0.5, 0.5),
+      L.inst.pipeV,
+      false,
     );
     inst(
       geo("spole", () => new THREE.CylinderGeometry(0.5, 0.5, 1, 6)),
@@ -6829,9 +6864,9 @@ function buildAR() {
       metalness: 0.75,
     })),
     poly = (MAT.arPoly ||= new THREE.MeshStandardMaterial({
-      color: "#1c1d1e",
-      roughness: 0.78,
-      metalness: 0.05,
+      color: "#7a6a50", // flat dark earth furniture
+      roughness: 0.82,
+      metalness: 0.02,
     })),
     dark = (MAT.arDark ||= new THREE.MeshStandardMaterial({
       color: "#0c0c0d",
@@ -8238,7 +8273,7 @@ const VM = {};
 function buildViewmodels() {
   const metal = mat("#55585b", 0.35, 0.7),
     poly = mat("#6b6250", 0.7, 0.05),
-    glove = cloth("#141414"),
+    glove = cloth("#5e4f3c"), // coyote-brown gloves read against the dark rifle
     sleeve = camoMat(["#2c2d2a", "#3a3b36", "#1e1f1d", "#46463f"]),
     lens = new THREE.MeshStandardMaterial({
       color: "#330000",
@@ -8260,17 +8295,86 @@ function buildViewmodels() {
     g.add(me);
     return me;
   };
+  // gloved hands that actually wrap the grip / handguard, on tapered sleeves with a cuff
+  const pad = mat("#2b2a26", 0.9),
+    finger = (h, len, x, y, z, rx, ry, rz) => {
+      const f = new THREE.Mesh(
+        geo("vmFinger" + len, () => new THREE.CapsuleGeometry(0.0085, len, 3, 8)),
+        glove,
+      );
+      f.position.set(x, y, z);
+      f.rotation.set(rx, ry, rz);
+      h.add(f);
+      return f;
+    },
+    sleeveOf = (g, x, y, z, dir, len) => {
+      const s = new THREE.Group();
+      s.position.set(x, y, z);
+      s.quaternion.setFromUnitVectors(new V3(0, -1, 0), new V3(...dir).normalize()); // sleeve runs back toward the elbow
+      const fa = new THREE.Mesh(
+        geo("vmSleeve" + len, () =>
+          new THREE.CylinderGeometry(0.036, 0.05, len, 14).translate(0, -len / 2, 0),
+        ),
+        sleeve,
+      );
+      s.add(fa);
+      const cuff = new THREE.Mesh(
+        geo("vmCuff", () => new THREE.CylinderGeometry(0.039, 0.039, 0.035, 14)),
+        pad,
+      );
+      cuff.position.y = -0.01;
+      s.add(cuff);
+      g.add(s);
+    };
   const arms = (g, rx, ry, rz, lx, ly, lz) => {
-    box(g, 0.075, 0.075, 0.1, rx, ry, rz, glove);
-    const fa = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.35, 4, 8), sleeve);
-    fa.position.set(rx + 0.07, ry - 0.08, rz + 0.22);
-    fa.rotation.set(1.2, 0, 0.3);
-    g.add(fa);
-    box(g, 0.08, 0.06, 0.12, lx, ly, lz, glove);
-    const fb = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.4, 4, 8), sleeve);
-    fb.position.set(lx - 0.1, ly - 0.1, lz + 0.25);
-    fb.rotation.set(1.1, 0, -0.5);
-    g.add(fb);
+    // right hand on the pistol grip (grip leans back ~0.3 rad)
+    const r = new THREE.Group();
+    r.position.set(rx, ry, rz);
+    r.rotation.x = -0.3;
+    g.add(r);
+    r.add(
+      mesh(
+        geo("vmPalm", () => new RoundedBoxGeometry(0.05, 0.085, 0.045, 2, 0.012)),
+        glove,
+        0.006,
+        0,
+        0.03,
+      ),
+    );
+    r.add(
+      mesh(
+        geo("vmKnuckle", () => new RoundedBoxGeometry(0.054, 0.07, 0.012, 2, 0.005)),
+        pad,
+        0.008,
+        -0.008,
+        -0.03,
+      ),
+    );
+    for (let k = 0; k < 4; k++)
+      finger(r, 0.034 - (k === 3 ? 0.008 : 0), 0.004, 0.026 - k * 0.019, -0.022, 0, 0, Math.PI / 2);
+    finger(r, 0.04, -0.026, 0.03, 0.0, 0.9, 0, 0.25); // thumb over the side
+    sleeveOf(g, rx + 0.01, ry - 0.04, rz + 0.05, [0.3, -0.45, 1], 0.4);
+    // left hand cupping the handguard: palm underneath, fingers up the far side, thumb along the near side
+    const l = new THREE.Group();
+    l.position.set(lx, ly, lz);
+    g.add(l);
+    l.add(
+      mesh(
+        geo("vmPalmL", () => new RoundedBoxGeometry(0.06, 0.03, 0.085, 2, 0.01)),
+        glove,
+        0,
+        -0.008,
+        0,
+      ),
+    );
+    for (let k = 0; k < 4; k++) finger(l, 0.03, 0.03, 0.018, -0.03 + k * 0.02, 0, 0, 0.35);
+    finger(l, 0.045, -0.03, 0.02, 0.01, Math.PI / 2, 0, 0.1);
+    sleeveOf(g, lx - 0.02, ly - 0.03, lz + 0.04, [-0.35, -0.4, 1], 0.5);
+  };
+  const mesh = (ge, m, x, y, z) => {
+    const me = new THREE.Mesh(ge, m);
+    me.position.set(x, y, z);
+    return me;
   };
   const flash = (muzzle) => {
     const s = new THREE.Sprite(
@@ -11090,7 +11194,19 @@ function loadMission(idx, forMenu = false) {
       texMat(T.wall, { sand: "#6e5a40", dirt: "#4a4238", concrete: "#5a5650" }[M.ground], [1, 1], 1),
       n,
     );
-    for (let i = 0; i < n; i++) put(stones, i, R(0.06, 0.45) * (rnd() < 0.08 ? 2.5 : 1), R(0.45, 0.8));
+    for (let i = 0; i < n; i++) {
+      const sc = R(0.06, 0.45) * (rnd() < 0.08 ? 2.5 : 1),
+        fl = R(0.45, 0.8);
+      put(stones, i, sc, fl);
+      // big stones block (or, if under 0.45 m tall, act as a step); pebbles stay walk-through
+      if (sc > 0.4 && d.position.y === 0) {
+        const hw = sc * 1.1,
+          p = d.position;
+        L.colliders.push(
+          new THREE.Box3(new V3(p.x - hw, 0, p.z - hw), new V3(p.x + hw, sc * fl * 1.15, p.z + hw)),
+        );
+      }
+    }
     stones.receiveShadow = true;
     scene.add(stones);
     if (M.ground !== "concrete") {
@@ -11959,7 +12075,9 @@ function saveProgress(idx, score, stars) {
   } catch {}
   return pr[idx];
 }
-const starText = (n) => "★".repeat(n) + "☆".repeat(3 - n);
+function starText(n) {
+  return "★".repeat(n) + "☆".repeat(3 - n);
+}
 // 1 star for finishing, +1 for 35% accuracy, +1 for 5 headshots (or a ghost run on stealth missions)
 function missionStars(acc, ghost) {
   return 1 + (acc >= 35 ? 1 : 0) + (G.heads >= 5 || ghost ? 1 : 0);
