@@ -1421,3 +1421,168 @@ body:has(#menu.hidden) .credit {
   opacity: 0.5;
   cursor: wait;
 }
+
+/* ---- touch controls ---- */
+#touch,
+#rotate {
+  display: none;
+}
+body.touch #touch {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  touch-action: none;
+  pointer-events: auto; /* #hud itself ignores input */
+}
+body.touch .controls {
+  display: none;
+}
+body.touch #radar {
+  top: 92px;
+  bottom: auto;
+  left: 14px;
+  width: 110px;
+  height: 110px;
+}
+.tb {
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: rgba(10, 12, 14, 0.35);
+  color: rgba(255, 255, 255, 0.85);
+  font:
+    600 11px Oswald,
+    sans-serif;
+  letter-spacing: 1px;
+  width: 56px;
+  height: 56px;
+  touch-action: none;
+}
+.tb.on {
+  background: rgba(232, 184, 74, 0.55);
+  color: #111;
+}
+.tfire {
+  right: 26px;
+  bottom: 118px;
+  width: 88px;
+  height: 88px;
+  font-size: 15px;
+  border-color: rgba(226, 70, 60, 0.7);
+}
+.taim {
+  right: 128px;
+  bottom: 150px;
+}
+.tjump {
+  right: 40px;
+  bottom: 218px;
+}
+.tcrouch {
+  right: 120px;
+  bottom: 220px;
+  width: 50px;
+  height: 50px;
+  font-size: 9px;
+}
+.treload {
+  right: 196px;
+  bottom: 124px;
+  width: 50px;
+  height: 50px;
+  font-size: 9px;
+}
+.tnade {
+  right: 190px;
+  bottom: 190px;
+  width: 50px;
+  height: 50px;
+}
+.tswap,
+.tuse,
+.ttab {
+  top: 56px;
+  width: 50px;
+  height: 50px;
+  font-size: 10px;
+}
+.tswap {
+  right: 18px;
+}
+.tuse {
+  right: 78px;
+}
+.ttab {
+  right: 138px;
+}
+.tpause {
+  top: 10px;
+  right: 60px;
+  width: 40px;
+  height: 40px;
+}
+#tStick {
+  position: absolute;
+  left: 50px;
+  bottom: 90px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  background: rgba(10, 12, 14, 0.2);
+  pointer-events: none;
+}
+#tStick.on {
+  bottom: auto;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+#tKnob {
+  position: absolute;
+  left: 35px;
+  top: 35px;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+}
+@media (orientation: portrait) {
+  body.touch #rotate {
+    display: flex;
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: #0b0c0d;
+    font-size: 64px;
+    color: var(--acc);
+  }
+  #rotate b {
+    font:
+      600 22px Oswald,
+      sans-serif;
+    letter-spacing: 4px;
+    color: var(--txt);
+  }
+  #rotate span {
+    font-size: 15px;
+    color: var(--dim);
+  }
+}
+/* short landscape phone screens: menus scroll instead of overflowing */
+@media (max-height: 520px) {
+  .overlay {
+    justify-content: flex-start;
+    overflow-y: auto;
+  }
+  #menu h1,
+  h1 {
+    font-size: 42px;
+  }
+  .credit {
+    display: none;
+  }
+}

@@ -7565,7 +7565,7 @@ function buildViewmodels() {
 }
 
 const QUALITY = {
-  LOW: { pr: 0.85, shadow: 1024, bloom: false, smaa: false, grass: 1200 },
+  LOW: { pr: 0.85, shadow: 0, bloom: false, smaa: false, grass: 1000 }, // shadow 0 = off
   HIGH: { pr: 1.5, shadow: 2048, bloom: true, smaa: true, grass: 4000 },
   ULTRA: { pr: 2, shadow: 4096, bloom: true, smaa: true, grass: 8000, ao: true },
   EXTREME: { pr: 2.5, shadow: 4096, bloom: true, smaa: true, grass: 14000, ao: true },
@@ -7693,7 +7693,12 @@ function applyQuality() {
   smaaPass.enabled = q.smaa;
   aoPass.enabled = !!q.ao;
   gradePass.uniforms.rays.value = q.ao ? 1 : 0; // skipped on LOW for speed
-  if (G.sun) {
+  if (G.sun && G.sun.castShadow !== q.shadow > 0) {
+    // turning shadows on/off changes every lit shader, so they recompile once
+    G.sun.castShadow = q.shadow > 0;
+    G.scene.traverse((o) => o.material && [].concat(o.material).forEach((m) => (m.needsUpdate = true)));
+  }
+  if (G.sun && q.shadow) {
     G.sun.shadow.mapSize.setScalar(q.shadow);
     if (G.sun.shadow.map) {
       G.sun.shadow.map.dispose();
@@ -10020,8 +10025,8 @@ function loadMission(idx, forMenu = false) {
   const hemi = new THREE.HemisphereLight(tm.hemi[0], tm.hemi[1], tm.hemi[2]);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(tm.sun, tm.int);
-  sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(QUALITY[quality].shadow);
+  sun.castShadow = QUALITY[quality].shadow > 0;
+  sun.shadow.mapSize.setScalar(QUALITY[quality].shadow || 512);
   Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
@@ -10468,6 +10473,11 @@ function muzzleLight(pos) {
   l.userData.t = 0.05;
 }
 function lock() {
+  if (TOUCH) {
+    // no pointer lock on touch screens: "resume" just unpauses
+    if (G.state === "paused") (G.state = "playing"), show(null);
+    return;
+  }
   const p = renderer.domElement.requestPointerLock();
   if (p && p.catch) p.catch(() => {});
 }
@@ -10571,7 +10581,7 @@ document.addEventListener("mousemove", (e) => {
   mouse.dx += e.movementX;
 });
 document.addEventListener("mousedown", (e) => {
-  if (G.state !== "playing") return;
+  if (G.state !== "playing" || TOUCH) return;
   if (!document.pointerLockElement) {
     lock();
     return;
@@ -11118,7 +11128,16 @@ function loop() {
     gradePass.uniforms.time.value = performance.now() % 1000;
     updateSunFlare(dt);
     gradePass.uniforms.dmg.value = G.state === "playing" ? clamp((70 - P.hp) / 70, 0, 1) : 0;
-    composer.render(dt);
+    if (quality === "LOW" && !dofPass.enabled) {
+      // old PCs and phones: draw straight to the screen and skip the whole post-processing chain
+      renderer.render(G.scene, camera);
+      if (vmPass.enabled) {
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        renderer.render(vmScene, camera);
+        renderer.autoClear = true;
+      }
+    } else composer.render(dt);
   }
 }
 
@@ -11644,6 +11663,108 @@ $("mpJoin").onclick = () => {
 addEventListener("keydown", (e) => {
   if (e.code === "Tab" && MP.active) e.preventDefault();
 });
+
+// ======================= TOUCH CONTROLS (phones, tablets, the Android app) =======================
+// Left thumb: floating joystick (push far forward = sprint). Right thumb: drag anywhere to look;
+// the FIRE button also steers while held, like most mobile shooters. Buttons replay the keyboard
+// keys, so every keyboard action (vehicles, interact, grenades…) works unchanged.
+const TOUCH = matchMedia("(pointer: coarse)").matches;
+if (TOUCH) document.body.classList.add("touch");
+const TP = new Map(); // pointerId -> { kind: "stick" | "look" | "btn", x, y, ox, oy, key }
+const tKey = (code, down) => dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code }));
+function setStick(dx, dy) {
+  const r = 55,
+    x = clamp(dx / r, -1.6, 1.6),
+    y = clamp(dy / r, -1.6, 1.6);
+  keys.KeyW = y < -0.3;
+  keys.KeyS = y > 0.3;
+  keys.KeyA = x < -0.3;
+  keys.KeyD = x > 0.3;
+  keys.ShiftLeft = y < -1.25; // thumb pushed past the ring = sprint
+  const k = $("tKnob"),
+    l = Math.min(1, Math.hypot(x, y)) * r,
+    a = Math.atan2(y, x);
+  k.style.transform = `translate(${Math.cos(a) * l}px, ${Math.sin(a) * l}px)`;
+}
+function tLook(p, e) {
+  const s = (0.0055 * camera.fov) / 75;
+  P.yaw -= (e.clientX - p.x) * s;
+  P.pitch = clamp(P.pitch - (e.clientY - p.y) * s, -1.45, 1.45);
+  p.x = e.clientX;
+  p.y = e.clientY;
+}
+if (TOUCH) {
+  const pad = $("touch");
+  pad.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    initAudio();
+    if (G.state !== "playing") return;
+    const b = e.target.closest("[data-k]"),
+      p = { x: e.clientX, y: e.clientY };
+    pad.setPointerCapture(e.pointerId);
+    if (b) {
+      const k = b.dataset.k;
+      p.kind = "btn";
+      p.key = k;
+      b.classList.add("on");
+      p.el = b;
+      if (k === "fire") mouse.left = true;
+      else if (k === "aim") mouse.right = !mouse.right;
+      else if (k === "crouch") keys.KeyC = !keys.KeyC;
+      else if (k === "swap") switchWeapon(ORDER()[(ORDER().indexOf(P.cur) + 1) % 3]);
+      else if (k === "pause") {
+        G.state = "paused";
+        show("pause");
+        for (const c in keys) keys[c] = false;
+        mouse.left = mouse.right = false;
+      } else tKey(k, true);
+    } else if (e.clientX < innerWidth * 0.4) {
+      p.kind = "stick";
+      p.ox = e.clientX;
+      p.oy = e.clientY;
+      const s = $("tStick");
+      s.style.left = e.clientX - 60 + "px";
+      s.style.top = e.clientY - 60 + "px";
+      s.classList.add("on");
+    } else p.kind = "look";
+    TP.set(e.pointerId, p);
+  });
+  pad.addEventListener("pointermove", (e) => {
+    const p = TP.get(e.pointerId);
+    if (!p || G.state !== "playing") return;
+    if (p.kind === "stick") setStick(e.clientX - p.ox, e.clientY - p.oy);
+    else if (p.kind === "look" || p.key === "fire") tLook(p, e);
+  });
+  const up = (e) => {
+    const p = TP.get(e.pointerId);
+    if (!p) return;
+    TP.delete(e.pointerId);
+    if (p.kind === "stick") {
+      setStick(0, 0);
+      $("tStick").classList.remove("on");
+      $("tStick").style.left = $("tStick").style.top = "";
+    } else if (p.kind === "btn") {
+      p.el.classList.remove("on");
+      if (p.key === "fire") mouse.left = false;
+      else if (!["aim", "crouch", "swap", "pause"].includes(p.key)) tKey(p.key, false);
+    }
+  };
+  pad.addEventListener("pointerup", up);
+  pad.addEventListener("pointercancel", up);
+  addEventListener("pointerdown", () => G.state === "cutscene" && endCutscene()); // tap to skip cutscenes
+  // phone browsers: go fullscreen + landscape on the first tap (the Android app already is)
+  addEventListener(
+    "pointerdown",
+    () => {
+      const d = document.documentElement;
+      if (!document.fullscreenElement && d.requestFullscreen)
+        d.requestFullscreen()
+          .then(() => screen.orientation?.lock?.("landscape"))
+          .catch(() => {});
+    },
+    { once: true },
+  );
+}
 
 await (async () => {
   const tl = new THREE.TextureLoader(),
