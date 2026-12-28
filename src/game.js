@@ -3763,6 +3763,214 @@ function makeLevel(scene) {
     L.updaters.push(() => (g.position.y = -1.6 + waveH(x, z) * 0.3));
     return L.target(id, g, 16, 900, "submarine Kraken");
   };
+  // ---- Act IV props ----
+  // market stall: four posts, a counter with produce crates and a striped cloth awning
+  L.stall = (x, z, ry = 0) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = ry;
+    const wood = texMat(T.wood, "#7a5a3a", [1, 1]),
+      cloth = mat(pick(["#a8322a", "#2a6a8a", "#c08a2a", "#3a7a4a", "#8a3a6a", "#d0c8b0"]), 0.95);
+    for (const [px, pz] of [
+      [-1.4, -1],
+      [1.4, -1],
+      [-1.4, 1],
+      [1.4, 1],
+    ])
+      g.add(
+        mesh(
+          geo("stallPost", () => new THREE.CylinderGeometry(0.05, 0.05, 2.5, 6)),
+          wood,
+          px,
+          1.25,
+          pz,
+        ),
+      );
+    g.add(
+      mesh(
+        geo("stallTop", () => new THREE.BoxGeometry(3, 0.08, 1.4)),
+        wood,
+        0,
+        0.9,
+        -0.2,
+      ),
+    );
+    g.add(
+      mesh(
+        geo("stallFront", () => new THREE.BoxGeometry(3, 0.85, 0.06)),
+        wood,
+        0,
+        0.45,
+        0.48,
+      ),
+    );
+    const aw = mesh(
+      geo("awning", () => new THREE.BoxGeometry(3.3, 0.04, 2.6)),
+      cloth,
+      0,
+      2.45,
+      0.15,
+    );
+    aw.rotation.x = 0.42;
+    g.add(aw);
+    for (let i = 0; i < 4; i++)
+      g.add(
+        mesh(
+          geo("produce", () => new THREE.BoxGeometry(0.55, 0.22, 0.4)),
+          mat(pick(["#c8502a", "#d8a02a", "#6a9a3a", "#a83a3a", "#e0c070", "#7a4a2a"]), 0.9),
+          -1.05 + i * 0.7,
+          1.05,
+          -0.2,
+          R(-0.2, 0.2),
+        ),
+      );
+    L.solid.add(g);
+    g.updateMatrixWorld(true);
+    L.colliders.push(new THREE.Box3().setFromObject(g).expandByScalar(-0.3));
+    return g;
+  };
+  // fuel tank on a concrete pad — a destroyable target
+  L.fuelTank = (id, x, z) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.add(
+      mesh(
+        geo("ftPad", () => new THREE.BoxGeometry(8, 0.3, 8)),
+        texMat(T.concrete, "#8a8780", [2, 2]),
+        0,
+        0.15,
+        0,
+      ),
+    );
+    g.add(
+      mesh(
+        geo("ftBody", () => new THREE.CylinderGeometry(3, 3, 6, 24)),
+        texMat(T.metal, "#c9c4b8", [3, 2]),
+        0,
+        3.3,
+        0,
+      ),
+    );
+    g.add(
+      mesh(
+        geo("ftCap", () => new THREE.SphereGeometry(3, 24, 8, 0, 6.3, 0, 0.6)),
+        mat("#b8b2a6", 0.5, 0.6),
+        0,
+        5.6,
+        0,
+      ),
+    );
+    g.add(
+      mesh(
+        geo("ftBand", () => new THREE.CylinderGeometry(3.03, 3.03, 0.5, 24)),
+        mat("#b03a2a", 0.7),
+        0,
+        4.6,
+        0,
+      ),
+    );
+    L.solid.add(g);
+    g.updateMatrixWorld(true);
+    L.colliders.push(new THREE.Box3().setFromObject(g));
+    L.target(id, g, 3.2, 260, "fuel tank");
+  };
+  // business jet that starts taxiing down the runway when G.jetGo is set; it escapes at z < -130
+  L.jet = (id, x, z) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const white = mat("#e8e6e0", 0.35, 0.3),
+      dark = mat("#1c2026", 0.25, 0.5),
+      stripe = mat("#2a3a5a", 0.4, 0.3);
+    const body = mesh(
+      geo("jetBody", () => new THREE.CapsuleGeometry(1.25, 13, 6, 16).rotateX(Math.PI / 2)),
+      white,
+      0,
+      2.3,
+      0,
+    );
+    g.add(body);
+    g.add(
+      mesh(
+        geo("jetStripe", () => new THREE.BoxGeometry(2.56, 0.25, 12)),
+        stripe,
+        0,
+        2.1,
+        0.5,
+      ),
+    );
+    g.add(
+      mesh(
+        geo("jetCockpit", () => new THREE.BoxGeometry(1.6, 0.5, 1.2)),
+        dark,
+        0,
+        2.95,
+        -6.4,
+      ),
+    );
+    const wing = mesh(
+      geo("jetWing", () => new THREE.BoxGeometry(17, 0.22, 3)),
+      white,
+      0,
+      1.7,
+      0.6,
+    );
+    g.add(wing);
+    g.add(
+      mesh(
+        geo("jetTailF", () => new THREE.BoxGeometry(0.25, 3.4, 2.4)),
+        stripe,
+        0,
+        4.2,
+        7.2,
+      ),
+    );
+    g.add(
+      mesh(
+        geo("jetTailH", () => new THREE.BoxGeometry(6, 0.18, 1.6)),
+        white,
+        0,
+        5.8,
+        7.6,
+      ),
+    );
+    for (const sx of [-1.9, 1.9])
+      g.add(
+        mesh(
+          geo("jetEng", () => new THREE.CylinderGeometry(0.6, 0.55, 2.8, 14).rotateX(Math.PI / 2)),
+          dark,
+          sx,
+          2.8,
+          5,
+        ),
+      );
+    for (const [wx, wz] of [
+      [0, -5],
+      [-1.6, 1],
+      [1.6, 1],
+    ])
+      g.add(
+        mesh(
+          geo("jetWheel", () => new THREE.CylinderGeometry(0.4, 0.4, 0.3, 12).rotateZ(Math.PI / 2)),
+          dark,
+          wx,
+          0.4,
+          wz,
+        ),
+      );
+    L.solid.add(g);
+    const t = L.target(id, g, 5, 420, "private jet");
+    let v = 0;
+    L.updaters.push((dt) => {
+      if (!t.alive || !G.jetGo || G.state !== "playing") return;
+      v = Math.min(4.5, v + dt * 0.5);
+      g.position.z -= v * dt;
+      if (g.position.z < -130) {
+        G.failReason =
+          "The jet lifted off over the dunes. Whoever was aboard is now beyond Ironclad's reach.";
+        endMission(false);
+      }
+    });
+  };
   L.bannerOn = (n) => {
     const tall = (L.blds || []).filter((b) => b[4] >= 5 && b[2] > 4);
     for (let i = 0; i < n && tall.length; i++) {
@@ -4710,7 +4918,7 @@ const MISSIONS = [
     brief: [
       "Viktor Rasul — the Jackal — is in Qal'at Sabr, a four-hundred-year-old fortress on the border. He crosses at sunrise unless we stop him.",
       "Blow the main gate, storm the courtyard and take down the Jackal at the keep. His last loyalists will counter-attack; hold until Valkyrie lands outside the gate.",
-      "This is the final mission of the campaign.",
+      "This is the final mission of Act II.",
     ],
     build(L) {
       const wc = "#b49a74",
@@ -5696,6 +5904,546 @@ BOSSES.push(
 ALLIES.push([], []);
 VEHICLES.push([["boat", 0, 150, Math.PI]], [["sub", 0, 150, Math.PI]]);
 
+// ======================= ACT IV · THE BOARD =======================
+const ACTS = {
+  0: "ACT I · THE JACKAL'S WAR",
+  4: "ACT II · THE TRAITOR",
+  8: "ACT III · THE DEEP",
+  10: "ACT IV · THE BOARD",
+};
+const ACT4_STYLE = {
+  uniforms: ["#2e2f2c", "#3a3934", "#282a2c", "#44423c"],
+  pants: ["#1e1f20", "#2a2a28"],
+  gear: ["#1f2022", "#2c2b28"],
+  tints: ["#6a6c6e", "#74746e"],
+  camos: [["#3a3c3a", "#26282a", "#50504a", "#1a1c1e"]],
+  helmet: 0.55,
+  mask: 0.45,
+  maskCols: ["#1b1b1b", "#3a3530"],
+};
+const extractHeli = (x, z) => () => {
+  notice("VALKYRIE ON STATION");
+  G.scene.add(G.L.heli(x, z));
+  G.updaters.push(...G.L.updaters.splice(0));
+};
+MISSIONS.push(
+  {
+    name: "GRAND BAZAAR",
+    place: "Souq Al-Nour, Kharzan City",
+    time: "noon",
+    clock: "12:40",
+    ground: "concrete",
+    start: [0, 96],
+    yaw: 0,
+    style: ACT4_STYLE,
+    brief: [
+      "Commander Kane's lawyer walked out of a coalition jail with a sealed envelope — Kane's confession, naming the Board. He is selling it today, in the middle of the busiest market in Kharzan City.",
+      "The buyer is Silas Crowe, the Board's fixer, with a dozen contractors dressed as shoppers. Civilians have been cleared from the souq by a fake gas-leak alarm. You have minutes.",
+      "Push down the market street, take the briefcase from Crowe in the old plaza, and hold until Valkyrie can land.",
+    ],
+    build(L) {
+      L.road(0, 10, 10, 240);
+      const street = { x0: -9, z0: -200, x1: 9, z1: 200 },
+        plaza = { x0: -20, z0: -56, x1: 20, z1: -18 };
+      // shop-houses wall to wall along the market street, then the rest of the old city behind them
+      const cols = ["#d6c4a2", "#cdb48c", "#e0d2b4", "#c2a47c", "#b8a07e"];
+      for (const sx of [-1, 1])
+        for (let z = 74; z > -14; z -= 9.5) L.building(sx * 13.5, z, 7, 9, R(6, 12), { cols, enter: 0.3 });
+      town(L, 0, -5, 62, 120, {
+        keep: [{ x0: -17.5, z0: -14, x1: 17.5, z1: 200 }, street, plaza],
+        minH: 5,
+        maxH: 13,
+        street: 2.5,
+        cols,
+      });
+      for (let z = 58; z > -14; z -= 7) {
+        L.stall(-6.2, z + R(-1, 1), Math.PI / 2);
+        if (rnd() < 0.8) L.stall(6.2, z + R(-1, 1), -Math.PI / 2);
+      }
+      L.courtyard(0, -37, 30);
+      L.minaret(15, -52, 28, false);
+      L.clockTower(-15, -50, 18);
+      L.table(0, -37, "case", "grab the confession briefcase");
+      for (const [x, z, r] of [
+        [-3, 66, 0.2],
+        [4, 24, -0.1],
+        [-4, -4, 0.3],
+      ])
+        L.car(x, z, r);
+      L.wreck(3, 40, 2.6);
+      L.truck(-12, -26, 0.4, "#5a4a3a");
+      L.bags(0, 8, 6, 0);
+      L.bags(-8, -22, 4, 1);
+      L.bags(8, -22, 4, 1);
+      L.barrier(-3, 76, 0.3);
+      L.barrier(3, 80, -0.2);
+      props(L, 0, -37, 16, 10);
+      props(L, 0, 20, 7, 14);
+      L.wires(
+        [80, 60, 40, 20, 0, -20].map((z) => [-7.5, z]),
+        6.5,
+      );
+      L.wires(
+        [80, 60, 40, 20, 0, -20].map((z) => [7.5, z]),
+        6.5,
+      );
+      L.bannerOn(5);
+      L.smokeColumn(-80, -60, 9);
+      for (const [lx, lz] of [
+        [-8, 50],
+        [8, 30],
+        [-8, 10],
+        [-12, -30],
+        [12, -44],
+      ])
+        L.lamp(lx, lz, false);
+      for (let i = 0; i < 6; i++) {
+        const p = L.free(0, -37, 14, 2.5);
+        L.palm(p.x, p.z);
+      }
+      L.enemy(0, -42, "A"); // Crowe
+      for (const [x, z] of [
+        [-5, -40],
+        [5, -40],
+        [-3, 34],
+        [3, 14],
+        [-2, 0],
+      ])
+        L.enemy(x, z, "A");
+      for (let i = 0; i < 9; i++) {
+        const p = L.free(0, 0, 40, 2);
+        L.enemy(p.x, p.z, "A");
+      }
+      L.spawns = [
+        [-40, -70],
+        [40, -70],
+        [0, -95],
+        [-50, -20],
+        [50, -20],
+        [-45, 30],
+        [45, 30],
+      ];
+    },
+    objectives: () => [
+      { type: "reach", pos: [0, 62], r: 9, text: "Enter the souq" },
+      { type: "kill", group: "A", text: "Fight through the market to Crowe" },
+      { type: "interact", ids: ["case"], text: "Grab the briefcase in the old plaza" },
+      {
+        type: "survive",
+        time: 45,
+        every: 9,
+        n: 4,
+        text: "Hold the plaza until Valkyrie can land",
+        onStart() {
+          notice("BOARD CONTRACTORS CLOSING IN");
+        },
+      },
+      {
+        type: "reach",
+        pos: [0, -37],
+        r: 9,
+        text: "Board Valkyrie in the plaza",
+        onStart: extractHeli(0, -30),
+      },
+    ],
+  },
+  {
+    name: "RED RUNWAY",
+    place: "Wadi Faris Airstrip, Southern Border",
+    time: "dusk",
+    clock: "19:05",
+    ground: "sand",
+    start: [8, 112],
+    yaw: 0,
+    startVehicle: 0,
+    style: ACT4_STYLE,
+    brief: [
+      "Kane's confession names a private airstrip at Wadi Faris. Tonight a Board jet is fuelling there to fly one passenger out of the country — someone the Board cannot afford to lose.",
+      "You get the Rhino tank. Shell the three fuel tanks so they cannot top the jet up, then leave the tank and clear the hangars on foot.",
+      "Copy the flight plan from the hangar office. If the jet starts rolling, stop it — tank shells, grenades or a lot of rifle rounds. It must not take off.",
+    ],
+    build(L) {
+      L.road(-30, -30, 24, 260, T.concrete);
+      const line = mat("#e8e4d8", 0.9);
+      for (let z = 80; z > -150; z -= 14) L.box(-30, 0.04, z, 0.6, 0.06, 7, line, false);
+      L.road(2, 20, 10, 50);
+      L.road(30, 60, 8, 120);
+      L.building(30, -30, 26, 20, 11, { cols: ["#8a877e"], tex: T.metal, plain: true });
+      L.building(30, -62, 22, 18, 10, { cols: ["#7e7a70"], tex: T.metal, plain: true });
+      L.building(30, 14, 7, 7, 15, { cols: ["#c9c2b2"], plain: true });
+      L.box(30, 15.8, 14, 8.4, 2.4, 8.4, mat("#1a2830", 0.1, 0.7), false);
+      L.box(30, 17.2, 14, 9, 0.4, 9, mat("#5a5a56", 0.6, 0.4), false);
+      L.mast(42, 24, 34);
+      L.table(30, -18.6, "log", "copy the flight plan");
+      L.fuelTank("f1", 58, 4);
+      L.fuelTank("f2", 60, -12);
+      L.fuelTank("f3", 58, -28);
+      L.pipe([
+        [54, 0.6, 4],
+        [50, 0.6, -12],
+        [54, 0.6, -28],
+      ]);
+      L.jet("jet", -30, 40);
+      L.container(14, -44, 0);
+      L.container(14, -50, 0, undefined, 2.6);
+      L.truck(12, -8, 0.4, "#4a4536");
+      L.truck(46, 40, -0.3, "#4a4536");
+      L.car(18, 30, 1.2);
+      L.wreck(-6, -80, 1.1);
+      L.bags(16, -22, 6, 1);
+      L.bags(16, -38, 5, 1);
+      L.barrier(26, 72, 0.2);
+      L.barrier(34, 74, -0.1);
+      props(L, 30, -46, 20, 16);
+      for (const [lx, lz] of [
+        [-16, 40],
+        [-16, 0],
+        [-16, -40],
+        [-16, -80],
+        [18, -18],
+        [18, -50],
+      ])
+        L.lamp(lx, lz);
+      L.wires([110, 80, 50, 20].map((z) => [36, z]));
+      for (let i = 0; i < 50; i++) {
+        const x = R(-130, 130),
+          z = R(-130, 130);
+        if (x > -50 && x < 72 && z < 100) continue;
+        rnd() < 0.45 ? L.palm(x, z) : L.rock(x, z, R(0.6, 2.8), "#a08a68", true);
+      }
+      L.smokeColumn(-110, 60, 8);
+      L.enemy(30, -40, "A"); // Hawk
+      for (let i = 0; i < 13; i++) {
+        const p = L.free(28, -34, 22, 2);
+        L.enemy(p.x, p.z, "A");
+      }
+      L.heli(60, 90);
+      L.spawns = [
+        [70, -70],
+        [-10, -100],
+        [80, 30],
+        [60, -90],
+        [-60, -40],
+        [0, -120],
+      ];
+    },
+    objectives: () => [
+      { type: "destroy", ids: ["f1", "f2", "f3"], text: "Shell the 3 fuel tanks with the tank cannon" },
+      {
+        type: "reach",
+        pos: [20, -18],
+        r: 10,
+        onFoot: true,
+        text: "Leave the tank (E) and move on the hangars",
+      },
+      { type: "kill", group: "A", text: "Clear the hangars" },
+      { type: "interact", ids: ["log"], text: "Copy the flight plan in the hangar office" },
+      {
+        type: "destroy",
+        ids: ["jet"],
+        text: "The jet is rolling — stop it before it takes off!",
+        onStart() {
+          G.jetGo = true;
+          notice("JET TAXIING");
+          spawnWave(5);
+        },
+      },
+      { type: "reach", pos: [60, 90], r: 9, text: "Get to the extraction helicopter" },
+    ],
+  },
+  {
+    name: "LAST LIGHT",
+    place: "Villa Serein, Lake Aurel",
+    time: "night",
+    clock: "03:10",
+    ground: "dirt",
+    start: [0, 96],
+    yaw: 0,
+    flashlight: true,
+    alarm: {
+      n: 8,
+      radio: [
+        ["NOOR", "You're blown, Karim — the whole villa is waking up. Get the ledger and get her out!"],
+      ],
+    },
+    style: ACT4_STYLE,
+    brief: [
+      "The flight plan had one passenger: M. Devereux. Silk did not die at the Forge. She walked out of the fire and into the Board's protection, and tonight she is at their lake villa across the border.",
+      "We have no authority here. Go in quiet — suppressed rifle, flashlight off, no alarms. Copy the Board's ledger from the study, then detain Devereux and walk her to the boathouse LZ.",
+      "Her bodyguard is Anton Kral, called Cerberus. He does not sleep. This is the final mission of the campaign.",
+    ],
+    build(L) {
+      const water = new THREE.Mesh(
+        new THREE.PlaneGeometry(700, 300),
+        new THREE.MeshStandardMaterial({
+          color: "#0a1620",
+          roughness: 0.05,
+          metalness: 0.75,
+          polygonOffset: true,
+          polygonOffsetFactor: -4,
+          polygonOffsetUnits: -16,
+        }),
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.set(0, 0.08, -230);
+      L.deco(water);
+      L.blocker(0, -82, 600, 4, 1.5);
+      const wc = "#e6dfd0",
+        cz = -30,
+        hs = 34;
+      L.wall(0, cz - hs, hs * 2, 0.6, 3, wc);
+      L.wall(-hs, cz, 0.6, hs * 2, 3, wc);
+      L.wall(hs, cz, 0.6, hs * 2, 3, wc);
+      L.wall(-19, cz + hs, 30, 0.6, 3, wc);
+      L.wall(19, cz + hs, 30, 0.6, 3, wc);
+      L.building(0, -48, 24, 14, 8, { cols: [wc], enter: 0 });
+      L.building(-16, -42, 9, 10, 5, { cols: ["#ddd5c4"], enter: 1 });
+      L.building(17, -40, 9, 12, 5, { cols: ["#ddd5c4"], enter: 0 });
+      L.box(0, 8.3, -48, 25, 0.6, 15, mat("#6a3a2a", 0.8), false);
+      L.courtyard(0, -24, 26);
+      const pool = mat("#2a7aa0", 0.05, 0.2);
+      L.box(0, 0.05, -24, 10, 0.1, 5, pool, false);
+      L.table(-8, -34, "ledger", "copy the Board's ledger");
+      L.shed(-60, -66);
+      L.box(-60, 0.4, -76, 6, 0.3, 10, texMat(T.wood, "#6a4a30", [2, 2]));
+      for (const [px, pz] of [
+        [-10, -14],
+        [10, -14],
+        [-24, -24],
+        [24, -24],
+        [-26, -6],
+        [26, -6],
+      ])
+        L.palm(px, pz);
+      for (const [lx, lz] of [
+        [-6, 6],
+        [6, 6],
+        [-20, -20],
+        [20, -20],
+        [0, -36],
+        [-30, -60],
+        [-50, -60],
+      ])
+        L.lamp(lx, lz);
+      L.car(-8, 14, 0.2);
+      L.car(8, 16, -0.3);
+      L.truck(22, 18, 0.1, "#1c1c1c");
+      for (let i = 0; i < 55; i++) {
+        const x = R(-130, 130),
+          z = R(-80, 130);
+        if (Math.abs(x) < 42 && z < 10 && z > -72) continue;
+        rnd() < 0.6 ? L.deadTree(x, z) : L.rock(x, z, R(0.6, 2.6), "#575048", true);
+      }
+      L.enemy(10, -36, "A"); // Cerberus
+      L.enemy(-5, 6, "A", 0);
+      L.enemy(5, 6, "A", 0);
+      for (let i = 0; i < 10; i++) {
+        const p = L.free(0, -30, 30, 2);
+        L.enemy(p.x, p.z, "A");
+      }
+      L.hostage = [14, -30.5];
+      L.interacts.hostage = {
+        pos: new V3(14, 0, -29.6),
+        label: "detain Mara Devereux",
+        hold: 2,
+        prog: 0,
+        done: false,
+        onDone() {
+          G.hostage.follow = true;
+          notice("DEVEREUX IN CUSTODY");
+        },
+      };
+      L.heli(-60, -60);
+      L.spawns = [
+        [-60, 40],
+        [60, 40],
+        [70, -40],
+        [-80, -20],
+        [0, 90],
+        [50, 80],
+      ];
+    },
+    objectives: () => [
+      { type: "reach", pos: [0, 26], r: 8, text: "Reach the villa gate unseen" },
+      { type: "interact", ids: ["ledger"], text: "Copy the Board's ledger in the study" },
+      { type: "interact", ids: ["hostage"], text: "Detain Mara Devereux in the east wing" },
+      {
+        type: "escort",
+        pos: [-60, -60],
+        r: 9,
+        text: "Walk Devereux to the boathouse LZ",
+        onStart() {
+          notice("BOARD SECURITY RESPONDING");
+          spawnWave(8);
+        },
+      },
+    ],
+  },
+);
+STORY.push(
+  {
+    intro: [
+      {
+        from: [0, 30, 120],
+        to: [0, 14, 60],
+        look: [0, 4, -20],
+        lines: [
+          [
+            "NARR",
+            "Kharzan City, three months after the accord. The souq had reopened. Life was coming back.",
+          ],
+          ["NARR", "Kane's confession was for sale — and the Board had sent its fixer to buy it."],
+        ],
+      },
+      {
+        from: [-24, 10, -10],
+        to: [-10, 6, -30],
+        look: [0, 2, -37],
+        lines: [
+          [
+            "NOOR",
+            "Overlord to Ironclad. Silas Crowe is in the old plaza. The briefcase is on the table in front of him.",
+          ],
+          ["CROWE", "Gas leak, they said. Nobody in the market. Perfect — nobody to see me close the deal."],
+          ["KARIM", "Then let's ruin his afternoon. Ironclad, push down the street."],
+        ],
+      },
+    ],
+    radio: {
+      0: [["MALIK", "Stalls on both sides — watch the rooftops, they love the high ground."]],
+      1: [
+        ["CROWE", "Ironclad? Here? Somebody in that coalition talks too much."],
+        ["REYES", "That's Crowe, in the plaza! Grey suit, rifle — not a shopper."],
+      ],
+      2: [["NOOR", "Crowe is down. Get the briefcase before his people regroup."]],
+      3: [
+        ["KARIM", "Got it. Kane's handwriting, a lot of names... and an airstrip."],
+        ["VALKYRIE", "Hornet inbound. The plaza is too hot to land — keep them off it for me."],
+      ],
+      4: [["VALKYRIE", "Coming down in the plaza. Don't keep me waiting, Sergeant."]],
+    },
+    outro:
+      "The confession was twelve pages long. It named a retired general, two shipping magnates, a banker in a neutral capital — the Board. And on the last page, in Kane's shaking hand: a private airstrip at Wadi Faris, and a flight booked for tonight.",
+  },
+  {
+    intro: [
+      {
+        from: [100, 20, 140],
+        to: [60, 12, 100],
+        look: [-30, 3, 30],
+        lines: [
+          ["NARR", "Wadi Faris. A strip of asphalt in the desert that appears on no map."],
+          [
+            "NOOR",
+            "One jet on the apron, fuel trucks, a dozen contractors. Somebody important is leaving tonight.",
+          ],
+        ],
+      },
+      {
+        from: [-60, 8, 60],
+        to: [-40, 5, 50],
+        look: [-30, 2, 40],
+        lines: [
+          [
+            "HAWK",
+            "Tanks topped up in twenty minutes, then we're wheels up. Tell the passenger to stay in the cabin.",
+          ],
+          ["KARIM", "Twenty minutes. Rhino's warm. Let's take their fuel first."],
+        ],
+      },
+    ],
+    radio: {
+      0: [["NOOR", "Three fuel tanks east of the hangars. Shell them and that jet goes nowhere far."]],
+      1: [["NOOR", "Fuel is burning. Leave the Rhino and take the hangars on foot."]],
+      2: [
+        ["HAWK", "Ironclad! Get the passenger aboard — we go now, fuel or no fuel!"],
+        ["MALIK", "That's the pilot, Hawk. Ex-air force, now flies for the Board."],
+      ],
+      3: [["NOOR", "The flight plan is on the terminal by the hangar door. Copy it."]],
+      4: [
+        ["KARIM", "Passenger manifest: M. Devereux. Noor... that's Silk."],
+        ["NOOR", "Silk is dead! — Karim, the jet's moving! Stop that plane!"],
+      ],
+      5: [["VALKYRIE", "Jet's burning on the runway. Nice. Your ride's at the north pad."]],
+    },
+    outro:
+      "The jet burned at the end of the runway. The cabin was empty — the passenger had never boarded. But the flight plan had a second leg, filed under the same name: Villa Serein, on Lake Aurel, just across the border. Mara 'Silk' Devereux was alive, and the Board was hiding her.",
+  },
+  {
+    intro: [
+      {
+        from: [40, 12, 130],
+        to: [20, 7, 70],
+        look: [0, 4, -30],
+        lines: [
+          ["NARR", "Lake Aurel. A neutral country. No war, no Ironclad — officially."],
+          [
+            "NOOR",
+            "This is off every book we have, Karim. If they catch you here, the coalition never heard of you.",
+          ],
+        ],
+      },
+      {
+        from: [26, 5, -18],
+        to: [18, 3, -28],
+        look: [12, 1.5, -36],
+        lines: [
+          ["SILK", "They will come for me, Anton. Ironclad always comes."],
+          ["CERBERUS", "Let them. This house has one way in, and I am standing in it."],
+          ["KARIM", "Two ways, actually. Ironclad moving — quiet."],
+        ],
+      },
+    ],
+    radio: {
+      0: [["NOOR", "Gate guards ahead. Lights off, suppressed shots only — keep it quiet."]],
+      1: [["NOOR", "The study is in the west wing, left of the pool. The ledger is on the desk terminal."]],
+      2: [
+        ["KARIM", "Ledger copied. Accounts, names, dates — everything the Board ever paid for."],
+        ["NOOR", "Devereux is in the east wing. Bring her out alive. She's the only one who can testify."],
+      ],
+      3: [
+        ["SILK", "Sergeant Karim. You really don't know when to stop."],
+        ["KARIM", "Never had a reason to. Walk."],
+        ["CERBERUS", "Nobody takes her! Every man to the boathouse!"],
+      ],
+    },
+    outro:
+      "Valkyrie lifted off over the black water with Mara Devereux in the back, cuffed and silent. Two weeks later she testified in a closed court for nine hours. The Board's ledger did the rest: a general arrested at his country club, two shipping companies frozen, a bank in a neutral capital closed overnight. Account 7731 finally stopped paying.",
+  },
+);
+BOSSES.push(
+  {
+    name: 'SILAS "CROWE" MERRICK',
+    key: "CROWE",
+    hp: 650,
+    tint: "#3a3a3e",
+    taunt: "You're interrupting a business meeting!",
+  },
+  {
+    name: 'RAINER "HAWK" STOLZ',
+    key: "HAWK",
+    hp: 650,
+    tint: "#3e3a30",
+    taunt: "I've flown out of worse places than this!",
+  },
+  {
+    name: 'ANTON "CERBERUS" KRAL',
+    key: "CERBERUS",
+    hp: 850,
+    tint: "#202224",
+    taunt: "You came a long way to die, soldier.",
+  },
+);
+ALLIES.push(["MALIK", "REYES"], ["MALIK"], []);
+VEHICLES.push(
+  [],
+  [
+    ["tank", 8, 112, PI],
+    ["jeep", -4, 112, PI],
+  ],
+  [],
+);
+
 MISSIONS.forEach((m, i) => {
   const st = STORY[i],
     of = m.objectives;
@@ -5732,6 +6480,9 @@ Object.assign(CHAR, {
   BRANDT: { n: "MAJ. BRANDT", c: "#b8c4a0", p: 0.7, r: 0.95 },
   VIPER: { n: "VIPER", c: "#ffcf4a", p: 0.65, r: 1.0 },
   SILK: { n: "SILK", c: "#e0a8d0", p: 1.05, r: 0.92, f: 1 },
+  CROWE: { n: "CROWE", c: "#c8c8b0", p: 0.75, r: 1.05 },
+  HAWK: { n: "HAWK", c: "#ffb070", p: 0.9, r: 1.08 },
+  CERBERUS: { n: "CERBERUS", c: "#ff5050", p: 0.35, r: 0.85 },
 });
 let voiceOn = true;
 try {
@@ -7213,7 +7964,7 @@ const decals = [];
 function bulletTarget(h, dmg) {
   for (let o = h.object; o; o = o.parent)
     for (const t of Object.values(G.targets || {}))
-      if (t.g === o && t.alive && t.label === "gunboat") {
+      if (t.g === o && t.alive && (t.label === "gunboat" || t.label === "private jet")) {
         t.hp -= dmg * 0.6;
         hitmarker(false);
         if (t.hp <= 0) destroyTarget(t);
@@ -8228,6 +8979,34 @@ INTEL.push(
     ],
   },
 );
+INTEL.push(
+  {
+    title: "CROWE'S PHONE",
+    from: "Found in Souq Al-Nour · cracked screen, still unlocked",
+    text: [
+      'Last message, unsent: "Deal done. Envelope to the airstrip. Tell H. to keep the engines warm."',
+      "Contacts list: GENERAL, SHIPPING 1, SHIPPING 2, BANK, and one saved only as a silk-moth emoji.",
+    ],
+  },
+  {
+    title: "HANGAR FUEL DOCKET",
+    from: "Found at Wadi Faris · hangar office clipboard",
+    text: [
+      "Jet N-77B. Fuel: full. Catering: one passenger, vegetarian, no alcohol. Destination field left blank.",
+      'Pencilled in the margin: "Second leg — Aurel. She doesn\'t fly with us. She drives."',
+    ],
+  },
+  {
+    title: "THE LEDGER — PAGE ONE",
+    from: "Found at Villa Serein · printed from the study terminal",
+    text: [
+      "Account 7731. Opened eleven years ago with four signatures. Every war in Kharzan since then appears in it as a line item.",
+      'The last entry is dated the morning you arrived: "Security, Villa Serein — paid in full." Somebody knew you were coming. Noor has started a new folder.',
+    ],
+  },
+);
+const ACT4_EPILOGUE =
+  "Task Force Ironclad was stood down for the last time. Malik opened a garage in Kharzan City. Reyes went back to medical school. Noor kept the IRONCLAD folder in a locked drawer and never opened it again. Karim flew home to Chattogram, and this time he stayed.";
 const CREDITS_HTML = `<div class="credits"><img src="assets/th-logo.png" alt="TH logo" /><div><small>DEVELOPED BY TH TEAM · DESIGNED BY</small><b>MD. TOWFIQ BIN HASAN</b><a href="https://towfiqbinhasan.com" target="_blank" rel="noopener">towfiqbinhasan.com</a><small>Head scan: Lee Perry-Smith by Infinite-Realities (CC BY 3.0)</small></div></div>`;
 const ACT3_EPILOGUE =
   "Task Force Ironclad was stood down for the second time. Manta got her boat back with one torpedo still aboard and a long list of complaints. Karim went home to Chattogram for a month and watched the cargo ships come in at dawn, the way he had as a boy.";
@@ -10443,6 +11222,7 @@ function loadMission(idx, forMenu = false) {
     intelGot: false,
     droneT: 0,
     convoyGo: false,
+    jetGo: false,
     failReason: null,
     updaters: L.updaters.splice(0),
     houses: L.houses,
@@ -10668,13 +11448,15 @@ function endMission(win) {
       const acc = G.shots ? Math.round((G.hits / G.shots) * 100) : 0,
         t = Math.floor(G.time);
       const last = G.missionIdx >= MISSIONS.length - 1,
-        act2 = G.missionIdx === 7;
-      const allIntel = Object.keys(intelFound()).length === INTEL.length;
-      const epi = last ? ACT3_EPILOGUE : act2 ? EPILOGUE : "";
+        act2 = G.missionIdx === 7,
+        act3 = G.missionIdx === 9;
+      // the Act III secret needs every intel file from missions 1-10
+      const allIntel = Object.keys(intelFound()).filter((k) => k < 10).length >= 10;
+      const epi = last ? ACT4_EPILOGUE : act3 ? ACT3_EPILOGUE : act2 ? EPILOGUE : "";
       $("eStory").innerHTML = win
         ? `<p class="story">${G.mission.outro}</p>${epi ? `<p class="story">${epi}</p>` : ""}` +
           (act2 ? `<p class="story secret">${SECRET_FILE}</p>` : "") +
-          (last && allIntel ? `<p class="story secret">${FINAL_SECRET}</p>` : "") +
+          (act3 && allIntel ? `<p class="story secret">${FINAL_SECRET}</p>` : "") +
           (last ? CREDITS_HTML : "")
         : G.failReason
           ? `<p class="story">${G.failReason}</p>`
@@ -10702,7 +11484,7 @@ function endMission(win) {
       $("eNext").classList.toggle("hidden", !win || G.missionIdx >= MISSIONS.length - 1);
       show("end");
       if (win && G.missionIdx >= MISSIONS.length - 1)
-        $("eMeta").textContent = "CAMPAIGN COMPLETE — THE JACKAL'S NETWORK IS BROKEN";
+        $("eMeta").textContent = "CAMPAIGN COMPLETE — THE BOARD IS BROKEN";
     },
     win ? 600 : 1400,
   );
@@ -11186,9 +11968,7 @@ function renderCards() {
   const pr = loadProgress();
   $("cards").innerHTML = MISSIONS.map(
     (m, i) =>
-      (i % 4 === 0
-        ? `<div class="act">${["ACT I · THE JACKAL'S WAR", "ACT II · THE TRAITOR", "ACT III · THE DEEP"][i / 4]}</div>`
-        : "") +
+      (ACTS[i] ? `<div class="act">${ACTS[i]}</div>` : "") +
       `<div class="card" data-i="${i}"><b>${String(i + 1).padStart(2, "0")} · ${m.name}</b><small>${m.place} · ${m.clock}</small>` +
       (pr[i] ? `<em class="best">${starText(pr[i].stars)} · BEST ${pr[i].score}</em>` : "") +
       `</div>`,

@@ -1,6 +1,6 @@
 # Th-COD — IRON FRONT: Dawnbreak
 
-An original browser FPS built with Three.js and WebAudio: 8 story missions, enterable furnished houses with rooftop stairs, hidden intel files that unlock a secret ending, drivable jeep / APC / tank / helicopter, procedural orchestral soundtrack, and a selectable primary weapon and time of day.
+An original browser FPS built with Three.js and WebAudio: 13 story missions across four acts, enterable furnished houses with rooftop stairs, hidden intel files that unlock a secret ending, drivable jeep / APC / tank / helicopter, procedural orchestral soundtrack, and a selectable primary weapon and time of day.
 
 ## Play locally
 
