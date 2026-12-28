@@ -12,6 +12,7 @@ import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+import * as BufferGeometryUtils from "three/addons/utils/BufferGeometryUtils.js";
 import { createMusic } from "./music.js";
 
 const $ = (id) => document.getElementById(id);
@@ -893,6 +894,35 @@ const texMat = (t, c = "#fff", rep = [1, 1], r = 0.9) => {
   }
   return m;
 };
+// Ground: blend the texture at two scales by low-frequency noise and add big light/dark patches,
+// so the 80x tiling disappears and the ground reads like real terrain. One cheap pass, fine on LOW.
+function groundify(material) {
+  material.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+      float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float gNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + 1.0), f.x), f.y);
+      }`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#ifdef USE_MAP
+        float gk = gNoise(vMapUv * 0.15) * 0.6 + gNoise(vMapUv * 0.6) * 0.4;
+        vec4 sampledDiffuseColor = mix(texture2D(map, vMapUv), texture2D(map, vMapUv * 0.37 + vec2(0.31, 0.71)), smoothstep(0.35, 0.65, gk));
+        float gPatch = gNoise(vMapUv * 0.035 + 3.7) * 0.7 + gNoise(vMapUv * 0.11) * 0.3;
+        sampledDiffuseColor.rgb *= mix(vec3(0.66, 0.63, 0.6), vec3(1.15, 1.1, 1.03), gPatch);
+        diffuseColor *= sampledDiffuseColor;
+      #endif`,
+      );
+  };
+  material.customProgramCacheKey = () => "ground";
+  return material;
+}
 const pbrSimple = (t, extra = {}) =>
   new THREE.MeshStandardMaterial(
     Object.assign(
@@ -7634,10 +7664,10 @@ function buildViewmodels() {
 }
 
 const QUALITY = {
-  LOW: { pr: 0.85, shadow: 0, bloom: false, smaa: false, grass: 1000 }, // shadow 0 = off
-  HIGH: { pr: 1.5, shadow: 2048, bloom: true, smaa: true, grass: 4000 },
-  ULTRA: { pr: 2, shadow: 4096, bloom: true, smaa: true, grass: 8000, ao: true },
-  EXTREME: { pr: 2.5, shadow: 4096, bloom: true, smaa: true, grass: 14000, ao: true },
+  LOW: { pr: 0.85, shadow: 0, bloom: false, smaa: false, grass: 1000, clutter: 350 }, // shadow 0 = off
+  HIGH: { pr: 1.5, shadow: 2048, bloom: true, smaa: true, grass: 4000, clutter: 1400 },
+  ULTRA: { pr: 2, shadow: 4096, bloom: true, smaa: true, grass: 8000, clutter: 2400, ao: true },
+  EXTREME: { pr: 2.5, shadow: 4096, bloom: true, smaa: true, grass: 14000, clutter: 3600, ao: true },
 };
 let timeOfDay = "MISSION";
 try {
@@ -7740,7 +7770,13 @@ function perfWatch(dt) {
     lv = ["LOW", "HIGH", "ULTRA", "EXTREME"],
     i = lv.indexOf(quality);
   PERF.t = PERF.n = 0;
-  if (fps >= 28 || i <= 0) return;
+  if (fps >= 28) return;
+  if (i <= 0) {
+    // already LOW: render fewer pixels instead (weak phones / old PCs), down to 0.55
+    const pr = renderer.getPixelRatio();
+    if (pr > 0.6) (renderer.setPixelRatio(Math.max(0.55, pr - 0.15)), (PERF.cool = 4));
+    return;
+  }
   quality = lv[i - 1];
   try {
     localStorage.setItem("if_quality", quality);
@@ -10153,7 +10189,7 @@ function loadMission(idx, forMenu = false) {
     scene.add(moon);
   }
   const gt = T[M.ground];
-  const gm = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), pbrSimple(gt, { roughness: 1 }));
+  const gm = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), groundify(pbrSimple(gt, { roughness: 1 })));
   gt.repeat.set(80, 80);
   if (gt.userData.nor) {
     gt.userData.nor.repeat.set(80, 80);
@@ -10199,7 +10235,7 @@ function loadMission(idx, forMenu = false) {
     }
     tg.setAttribute("color", new THREE.BufferAttribute(cols, 3));
     tg.computeVertexNormals();
-    const tm2 = texMat(gt, "#ffffff", [260, 260], 1);
+    const tm2 = groundify(texMat(gt, "#ffffff", [260, 260], 1));
     tm2.vertexColors = true;
     tm2.color.set("#ffffff");
     const terr = new THREE.Mesh(tg, tm2);
@@ -10244,6 +10280,64 @@ function loadMission(idx, forMenu = false) {
       im.setMatrixAt(i, d.matrix);
     }
     scene.add(im);
+  }
+  if (!M.sea) {
+    // static ground clutter: stones everywhere, dry shrubs off-road — two draw calls total
+    const n = QUALITY[quality].clutter,
+      blocked = (px, pz) =>
+        L.houses.some((h) => Math.abs(px - h.x) < h.w / 2 + 0.6 && Math.abs(pz - h.z) < h.d / 2 + 0.6),
+      d = new THREE.Object3D(),
+      put = (im, i, s, flat) => {
+        d.position.set(R(-150, 150), 0, R(-150, 150));
+        if (blocked(d.position.x, d.position.z)) d.position.y = -5;
+        d.rotation.set(R(-0.2, 0.2), R(0, 6.3), 0);
+        d.scale.set(s * R(0.8, 1.3), s * flat, s * R(0.8, 1.3));
+        d.updateMatrix();
+        im.setMatrixAt(i, d.matrix);
+      };
+    const sg = geo("pebble", () => {
+      const q = new THREE.IcosahedronGeometry(1, 1),
+        ps = q.attributes.position;
+      for (let i = 0; i < ps.count; i++) {
+        _v.fromBufferAttribute(ps, i);
+        _v.multiplyScalar(1 + vnoise(_v.x * 3, _v.z * 3 + _v.y) * 0.35);
+        ps.setXYZ(i, _v.x, Math.max(_v.y, -0.2), _v.z);
+      }
+      q.computeVertexNormals();
+      return q;
+    });
+    const stones = new THREE.InstancedMesh(
+      sg,
+      texMat(T.wall, { sand: "#6e5a40", dirt: "#4a4238", concrete: "#5a5650" }[M.ground], [1, 1], 1),
+      n,
+    );
+    for (let i = 0; i < n; i++) put(stones, i, R(0.06, 0.45) * (rnd() < 0.08 ? 2.5 : 1), R(0.45, 0.8));
+    stones.receiveShadow = true;
+    scene.add(stones);
+    if (M.ground !== "concrete") {
+      const m = Math.floor(n / 3),
+        bush = new THREE.InstancedMesh(
+          geo("bush", () => {
+            const parts = [0, 1, 2].map((k) =>
+              new THREE.PlaneGeometry(1.4, 0.9).translate(0, 0.42, 0).rotateY((k * Math.PI) / 3),
+            );
+            return BufferGeometryUtils.mergeGeometries(parts);
+          }),
+          windy(
+            new THREE.MeshStandardMaterial({
+              map: T.grass,
+              alphaTest: 0.5,
+              side: THREE.DoubleSide,
+              color: M.ground === "sand" ? "#9c8a5e" : "#7d7a52",
+              roughness: 1,
+            }),
+            0.12,
+          ),
+          m,
+        );
+      for (let i = 0; i < m; i++) put(bush, i, R(0.6, 1.5), R(0.7, 1.2));
+      scene.add(bush);
+    }
   }
 
   if (M.time === "night") {
@@ -10450,7 +10544,7 @@ function loadMission(idx, forMenu = false) {
 
 // ---------------- FLOW ----------------
 const show = (id) => {
-  for (const o of ["menu", "brief", "pause", "end", "dossier", "intelArch", "mp"])
+  for (const o of ["menu", "brief", "pause", "end", "dossier", "intelArch", "mp", "rev"])
     $(o).classList.toggle("hidden", o !== id);
   $("hud").classList.toggle("hidden", id !== null);
 };
@@ -11707,6 +11801,102 @@ $("copyInvite").onclick = () =>
     () => prompt("Copy this invite link:", inviteURL()),
   );
 $("mpBack").onclick = () => show("menu");
+
+// ---- reviews (Supabase table "reviews", see supabase/reviews.sql) ----
+const REV = { stars: 5, user: null };
+const revMsg = (t, bad) => {
+  $("revMsg").textContent = t;
+  $("revMsg").style.color = bad ? "var(--bad)" : "var(--dim)";
+};
+const starStr = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+function revSetStars(n) {
+  REV.stars = n;
+  $("revStars")
+    .querySelectorAll("button")
+    .forEach((b, i) => b.classList.toggle("on", i < n));
+}
+for (let i = 1; i <= 5; i++) {
+  const b = document.createElement("button");
+  b.textContent = "★";
+  b.setAttribute("aria-label", i + " stars");
+  b.onclick = () => revSetStars(i);
+  $("revStars").appendChild(b);
+}
+revSetStars(5);
+async function openRev() {
+  initAudio();
+  show("rev");
+  $("revForm").classList.add("hidden");
+  $("revLoginRow").classList.add("hidden");
+  revMsg("Loading reviews…");
+  try {
+    const sb = await getSB();
+    const {
+      data: { session },
+    } = await sb.auth.getSession();
+    REV.user = session?.user || null;
+    $("revForm").classList.toggle("hidden", !REV.user);
+    $("revLoginRow").classList.toggle("hidden", !!REV.user);
+    const { data, error } = await sb
+      .from("reviews")
+      .select("user_id,callsign,rating,body,created_at")
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    renderReviews(data);
+    revMsg(REV.user ? "Rate the game — you can update your review any time." : "");
+  } catch (e) {
+    revMsg(/reviews/.test(e.message || "") ? "Reviews are not set up on the server yet." : e.message, true);
+  }
+}
+function renderReviews(list) {
+  const box = $("revList");
+  box.textContent = "";
+  const avg = list.length ? list.reduce((a, r) => a + r.rating, 0) / list.length : 0;
+  $("revAvg").textContent = list.length
+    ? `${starStr(Math.round(avg))}  ${avg.toFixed(1)} / 5 · ${list.length} REVIEW${list.length > 1 ? "S" : ""}`
+    : "NO REVIEWS YET — BE THE FIRST";
+  for (const r of list) {
+    // textContent only: review text comes from other players
+    const d = document.createElement("div"),
+      b = document.createElement("b"),
+      st = document.createElement("span"),
+      p = document.createElement("p");
+    d.className = "rv";
+    b.textContent = r.callsign;
+    st.textContent = starStr(r.rating);
+    p.textContent = r.body;
+    d.append(b, st, p);
+    box.appendChild(d);
+    if (REV.user && r.user_id === REV.user.id) (revSetStars(r.rating), ($("revText").value = r.body));
+  }
+}
+async function sendRev() {
+  if (!REV.user) return;
+  const btn = $("revSend");
+  btn.disabled = true;
+  revMsg("Posting…");
+  try {
+    const sb = await getSB();
+    const { error } = await sb.from("reviews").upsert({
+      user_id: REV.user.id,
+      callsign: cleanName(REV.user.user_metadata?.callsign || REV.user.email.split("@")[0]),
+      rating: REV.stars,
+      body: $("revText").value.trim().slice(0, 300),
+    });
+    if (error) throw error;
+    await openRev();
+    revMsg("Thanks — your review is posted ✓");
+  } catch (e) {
+    revMsg(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+$("openRev").onclick = openRev;
+$("revSend").onclick = sendRev;
+$("revLogin").onclick = openMP;
+$("revBack").onclick = () => show("menu");
 $("mpLogin").onclick = () => mpAuth(false);
 $("mpSignup").onclick = () => mpAuth(true);
 $("mpOut").onclick = mpLogout;

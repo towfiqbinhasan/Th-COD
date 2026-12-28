@@ -23,6 +23,7 @@ Free-for-all for up to 8 players, built on [Supabase](https://supabase.com) (ema
 1. Create a free Supabase project.
 2. Under **Authentication → Providers → Email**, turn off "Confirm email" if players should be able to play right after signing up.
 3. Copy the Project URL and the `anon` public key into `SB_URL` / `SB_KEY` near the `ONLINE MULTIPLAYER` section of `src/game.js`.
+4. For the **REVIEWS ★** screen, paste [`supabase/reviews.sql`](supabase/reviews.sql) into **SQL Editor** and run it once.
 
 Developed by **TH Team** · Designed by **MD. TOWFIQ BIN HASAN** — [towfiqbinhasan.com](https://towfiqbinhasan.com)
 

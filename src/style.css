@@ -1081,11 +1081,8 @@ body.audio-on #menu .press {
   height: 6px;
   margin: 4px 0 2px auto;
   /* lit rounds up to --fill, dim rounds after; a 2px gap every --seg makes the ticks */
-  background: repeating-linear-gradient(
-      90deg,
-      transparent 0 calc(var(--seg) - 2px),
-      rgba(0, 0, 0, 0.85) 0 var(--seg)
-    ),
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(var(--seg) - 2px), rgba(0, 0, 0, 0.85) 0 var(--seg)),
     linear-gradient(90deg, var(--acc) var(--fill), rgba(255, 255, 255, 0.14) var(--fill));
   transform: scaleX(-1); /* empties from the left like a real magazine view */
   box-shadow: 0 0 8px rgba(0, 0, 0, 0.6);
@@ -1590,4 +1587,59 @@ body.touch #radar {
 #getApk {
   display: inline-block;
   text-decoration: none;
+}
+
+/* reviews */
+.stars {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+.stars button {
+  background: none;
+  border: 0;
+  font-size: 34px;
+  line-height: 1;
+  color: #444;
+  cursor: pointer;
+  padding: 4px;
+}
+.stars button.on {
+  color: var(--acc);
+}
+#revText {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  background: #111;
+  color: var(--txt);
+  border: 1px solid #333;
+  font: inherit;
+  resize: vertical;
+}
+#revList {
+  max-height: 42vh;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+#revList .rv {
+  border: 1px solid #333;
+  background: rgba(0, 0, 0, 0.6);
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  text-align: left;
+}
+#revList .rv b {
+  font-family: Oswald;
+  letter-spacing: 2px;
+}
+#revList .rv span {
+  color: var(--acc);
+  margin-left: 8px;
+}
+#revList .rv p {
+  margin: 4px 0 0;
+  color: var(--dim);
+  overflow-wrap: anywhere;
 }

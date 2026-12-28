@@ -41,6 +41,7 @@
         <button class="btn ghost" id="openDossier">CHARACTER DOSSIERS</button
         ><button class="btn ghost" id="openIntel">INTEL FILES</button
         ><button class="btn" id="openMP">ONLINE MULTIPLAYER</button
+        ><button class="btn ghost" id="openRev">REVIEWS ★</button
         ><a class="btn ghost" id="getApk" href="download/IronFront.apk" download>ANDROID APP</a>
       </div>
       <div class="row diff" id="diff">
@@ -108,6 +109,27 @@
         <div id="mpRooms"></div>
       </div>
       <div class="row"><button class="btn ghost" id="mpBack">BACK</button></div>
+    </div>
+
+    <div id="rev" class="overlay hidden">
+      <h2>PLAYER REVIEWS</h2>
+      <div class="sub" style="margin: 0" id="revAvg">—</div>
+      <div id="revMsg" class="mpmsg"></div>
+      <div id="revForm" class="panel mpbox hidden">
+        <div class="stars" id="revStars"></div>
+        <textarea
+          id="revText"
+          maxlength="300"
+          rows="3"
+          placeholder="What did you think of IRON FRONT?"
+        ></textarea>
+        <div class="row"><button class="btn" id="revSend">POST REVIEW</button></div>
+      </div>
+      <div class="row hidden" id="revLoginRow">
+        <button class="btn" id="revLogin">LOG IN TO WRITE A REVIEW</button>
+      </div>
+      <div id="revList" class="mpbox"></div>
+      <div class="row"><button class="btn ghost" id="revBack">BACK</button></div>
     </div>
 
     <div id="dossier" class="overlay hidden">
