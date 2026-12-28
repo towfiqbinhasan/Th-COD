@@ -1359,7 +1359,12 @@ function grime(m) {
       "varying vec3 vGW;\n" +
       sh.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\n vGW = (modelMatrix * vec4(transformed, 1.0)).xyz;",
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vGW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #else
+          vGW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #endif`,
       );
     sh.fragmentShader = (
       "varying vec3 vGW;\n" +
@@ -1433,7 +1438,11 @@ function makeLevel(scene) {
 
   L.building = (x, z, w, d, h, o = {}) => {
     const col = o.col || pick(o.cols || ["#d2b88f", "#c9a97f", "#d9c7a3", "#bfa27b", "#cdb08a"]);
-    const m = grime(texMat(o.tex || T.plaster, col, [Math.max(1, w / 5), Math.max(1, h / 5)]));
+    // shared per (texture, colour, rounded tiling) so same-looking walls batch into one instanced draw
+    const rx = Math.max(1, Math.round(w / 5)),
+      ry = Math.max(1, Math.round(h / 5)),
+      mk = `bld|${(o.tex || T.plaster).uuid}|${col}|${rx}|${ry}`,
+      m = (MAT[mk] ||= grime(texMat(o.tex || T.plaster, col, [rx, ry])));
     // a share of intact buildings can be entered
     const enter = !o.ruin && !o.plain && w >= 6 && d >= 6 && h >= 3 && rnd() < (o.enter ?? 0.45);
     const hl = enter
@@ -1448,6 +1457,7 @@ function makeLevel(scene) {
         z,
       );
       b.scale.set(w, h, d);
+      b.userData.inst = true;
       L.solidAdd(b);
     }
     // trims: base plinth, a cornice under the parapet and a thin band at every floor line
@@ -1461,6 +1471,7 @@ function makeLevel(scene) {
         z,
       );
       b.scale.set(w + grow, hh, d + grow);
+      b.userData.inst = true;
       L.solidAdd(b, false);
     };
     if (!enter) band(0.3, 0.6, 0.14);
@@ -1484,6 +1495,7 @@ function makeLevel(scene) {
         z + pz,
       );
       p.scale.set(sw, ph, sd);
+      p.userData.inst = true;
       L.solidAdd(p, false);
     }
     if (o.ruin) {
@@ -1498,6 +1510,7 @@ function makeLevel(scene) {
           z + R(-d / 2 + 0.5, d / 2 - 0.5),
         );
         p.scale.set(bw, bh, R(0.3, 1));
+        p.userData.inst = true;
         L.solidAdd(p, false);
       }
       for (let i = 0; i < 6; i++)
@@ -1580,12 +1593,17 @@ function makeLevel(scene) {
   L.wall = (x, z, w, d, h = 3, c = "#a8a399") => {
     const me = mesh(
       geo("unit", () => new THREE.BoxGeometry(1, 1, 1)),
-      grime(texMat(T.wall, c, [Math.max(w, d) / 4, h / 4])),
+      // shared per rounded tiling so same-sized walls batch into one draw call
+      (MAT[`wall|${c}|${Math.max(1, Math.round(Math.max(w, d) / 4))}|${Math.max(1, Math.round(h / 4))}`] ||=
+        grime(
+          texMat(T.wall, c, [Math.max(1, Math.round(Math.max(w, d) / 4)), Math.max(1, Math.round(h / 4))]),
+        )),
       x,
       h / 2,
       z,
     );
     me.scale.set(w, h, d);
+    me.userData.inst = true;
     return L.solidAdd(me);
   };
   L.crate = (x, z, s = 1.1, y = 0) => {
@@ -1598,6 +1616,7 @@ function makeLevel(scene) {
       R(-0.2, 0.2),
     );
     me.scale.setScalar(s);
+    me.userData.inst = true;
     L.solidAdd(me);
     if (rnd() < 0.35 && !y) L.crate(x + R(-0.1, 0.1), z + R(-0.1, 0.1), s * 0.85, s);
   };
@@ -1609,6 +1628,7 @@ function makeLevel(scene) {
       0.45,
       z,
     );
+    me.userData.inst = true;
     L.solidAdd(me);
   };
   L.bags = (x, z, len, rot = 0) => {
@@ -1656,6 +1676,7 @@ function makeLevel(scene) {
     const me = mesh(rg, rm, x, s * 0.3 + yOff, z, R(0, 6));
     me.scale.set(s * R(0.8, 1.4), s * R(0.5, 0.9), s * R(0.8, 1.3));
     me.rotation.x = R(-0.3, 0.3);
+    me.userData.inst = true;
     collide ? L.solidAdd(me) : L.deco(me);
   };
   L.truck = (x, z, rot = 0, c = "#3f3a30", noBlock = false) => {
@@ -1840,7 +1861,7 @@ function makeLevel(scene) {
   L.palm = (x, z) => {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    const tm = texMat(T.wood, "#7a6446", [1, 2]),
+    const tm = (MAT.palmTrunk ||= texMat(T.wood, "#7a6446", [1, 2])), // one shared material so palms batch
       lm = MAT.frond;
     const h = R(6, 9),
       lean = R(-0.15, 0.15);
@@ -1853,6 +1874,7 @@ function makeLevel(scene) {
         (i * h) / 6 + h / 12,
         0,
       );
+      s.userData.inst = true;
       g.add(s);
       top.set(s.position.x, (i * h) / 6 + h / 6, 0);
     }
@@ -1875,6 +1897,7 @@ function makeLevel(scene) {
       f.position.copy(top);
       f.rotation.set(-1.1 + R(-0.35, 0.35), (i / 12) * Math.PI * 2 + R(-0.2, 0.2), 0, "YXZ");
       f.castShadow = true;
+      f.userData.inst = true;
       g.add(f);
     }
     L.deco(g);
@@ -1891,6 +1914,7 @@ function makeLevel(scene) {
       2.5,
       0,
     );
+    t.userData.inst = true;
     g.add(t);
     for (let i = 0; i < 5; i++) {
       const b = mesh(
@@ -1905,6 +1929,7 @@ function makeLevel(scene) {
         0,
       );
       b.rotation.set(R(0.5, 1.1), R(0, 6.3), 0, "YXZ");
+      b.userData.inst = true;
       g.add(b);
     }
     L.deco(g);
@@ -2130,6 +2155,7 @@ function makeLevel(scene) {
       z,
     );
     b.scale.set(w, h, d);
+    b.userData.inst = true;
     return L.solidAdd(b, collide);
   };
   L.silo = (x, z, r, h, c = "#9a958a") => {
@@ -3785,12 +3811,14 @@ function makeLevel(scene) {
   };
   // ---- Act IV props ----
   // market stall: four posts, a counter with produce crates and a striped cloth awning
+  const PRODUCE = ["#c8502a", "#d8a02a", "#6a9a3a", "#a83a3a", "#e0c070", "#7a4a2a"];
   L.stall = (x, z, ry = 0) => {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     g.rotation.y = ry;
-    const wood = texMat(T.wood, "#7a5a3a", [1, 1]),
-      cloth = mat(pick(["#a8322a", "#2a6a8a", "#c08a2a", "#3a7a4a", "#8a3a6a", "#d0c8b0"]), 0.95);
+    const wood = (MAT.stallWood ||= texMat(T.wood, "#7a5a3a", [1, 1])),
+      cc = pick(["#a8322a", "#2a6a8a", "#c08a2a", "#3a7a4a", "#8a3a6a", "#d0c8b0"]),
+      cloth = (MAT["stallCloth" + cc] ||= mat(cc, 0.95));
     for (const [px, pz] of [
       [-1.4, -1],
       [1.4, -1],
@@ -3833,17 +3861,19 @@ function makeLevel(scene) {
     );
     aw.rotation.x = 0.42;
     g.add(aw);
+    let k;
     for (let i = 0; i < 4; i++)
       g.add(
         mesh(
           geo("produce", () => new THREE.BoxGeometry(0.55, 0.22, 0.4)),
-          mat(pick(["#c8502a", "#d8a02a", "#6a9a3a", "#a83a3a", "#e0c070", "#7a4a2a"]), 0.9),
+          (MAT["produce" + (k = pick(PRODUCE))] ||= mat(k, 0.9)),
           -1.05 + i * 0.7,
           1.05,
           -0.2,
           R(-0.2, 0.2),
         ),
       );
+    g.traverse((m) => m.isMesh && (m.userData.inst = true));
     L.solid.add(g);
     g.updateMatrixWorld(true);
     L.colliders.push(new THREE.Box3().setFromObject(g).expandByScalar(-0.3));
@@ -4076,7 +4106,36 @@ function makeLevel(scene) {
       L.banner(x, h - 1.4, z + d / 2 + 0.12, 0, Math.min(3, w * 0.4), 2);
     }
   };
+  // Procedural instancing: every static prop flagged userData.inst that shares a geometry + material
+  // with others becomes one InstancedMesh (palms alone drop from ~18 draw calls per tree to 2 per map).
+  L.autoInstance = () => {
+    scene.updateMatrixWorld(true);
+    const groups = new Map();
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.userData.inst || o.isInstancedMesh) return;
+      const k = o.geometry.uuid + "|" + o.material.uuid;
+      (groups.get(k) || groups.set(k, []).get(k)).push(o);
+    });
+    let saved = 0;
+    for (const list of groups.values()) {
+      if (list.length < 3) continue;
+      const im = new THREE.InstancedMesh(list[0].geometry, list[0].material, list.length);
+      let solid = false;
+      list.forEach((o, i) => {
+        im.setMatrixAt(i, o.matrixWorld);
+        for (let p = o.parent; p; p = p.parent) if (p === L.solid) solid = true;
+        o.parent.remove(o);
+      });
+      im.castShadow = list[0].castShadow;
+      im.receiveShadow = true;
+      im.computeBoundingSphere();
+      (solid ? L.solid : scene).add(im); // inside L.solid it still stops bullets and blocks line of sight
+      saved += list.length - 1;
+    }
+    L.instSaved = saved;
+  };
   L.finish = () => {
+    L.autoInstance();
     const winMat = new THREE.MeshStandardMaterial({ color: "#16191c", roughness: 0.15, metalness: 0.7 }),
       sillMat = mat("#b5ab98", 0.9),
       doorMat = new THREE.MeshStandardMaterial({ map: T.wood, color: "#6a5038", roughness: 0.85 }),
@@ -5044,6 +5103,7 @@ const MISSIONS = [
       L.wall(22, 0, 36, 2, H, wc);
       const gate = L.wall(0, 0, 8, 1.4, H - 1, "#5a4630"),
         gateBox = L.colliders[L.colliders.length - 1];
+      gate.userData.inst = false; // the gate opens later, keep it a real mesh
       for (const [tx, tz] of [
         [-40, 0],
         [40, 0],
@@ -11433,6 +11493,88 @@ function updateHUD() {
 }
 
 // ---------------- LEVEL LOAD ----------------
+// Procedural instancing of the horizon: trees and boulders on the hills outside the play area,
+// placed on the real terrain height. Three draw calls, no shadows, count scales with quality.
+function horizonScatter(scene, M, terrH) {
+  const n = { LOW: 150, HIGH: 500, ULTRA: 900, EXTREME: 1300 }[quality] || 500,
+    d = new THREE.Object3D(),
+    sand = M.ground === "sand",
+    urban = M.ground === "concrete";
+  const rockG = geo("farRock", () => {
+      const q = new THREE.IcosahedronGeometry(1, 1),
+        p = q.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        _v.fromBufferAttribute(p, i);
+        _v.multiplyScalar(1 + vnoise(_v.x * 2.1, _v.z * 2.1 + _v.y) * 0.3);
+        p.setXYZ(i, _v.x, Math.max(_v.y, -0.3), _v.z);
+      }
+      q.computeVertexNormals();
+      return q;
+    }),
+    trunkG = geo("farTrunk", () => {
+      // palm: tall leaning trunk; dead tree: short trunk with three bare branches (both one geometry)
+      const t = new THREE.CylinderGeometry(0.16, 0.24, 7, 6).translate(0, 3.5, 0);
+      t.rotateZ(0.06);
+      return t;
+    }),
+    snagG = geo("farSnag", () => {
+      const parts = [new THREE.CylinderGeometry(0.1, 0.22, 4.5, 6).translate(0, 2.25, 0)];
+      for (let i = 0; i < 3; i++)
+        parts.push(
+          new THREE.CylinderGeometry(0.03, 0.07, 2, 5)
+            .translate(0, 1, 0)
+            .rotateX(0.8)
+            .rotateY(i * 2.1)
+            .translate(0, 2.4 + i * 0.6, 0),
+        );
+      return BufferGeometryUtils.mergeGeometries(parts);
+    }),
+    crownG = geo("farCrown", () => {
+      const parts = [];
+      for (let i = 0; i < 7; i++)
+        parts.push(
+          new THREE.PlaneGeometry(1.4, 3, 1, 3)
+            .translate(0, 1.5, 0)
+            .rotateX(-1.15)
+            .rotateY((i / 7) * Math.PI * 2),
+        );
+      return BufferGeometryUtils.mergeGeometries(parts).translate(0.42, 7, 0);
+    });
+  const lists = { rock: [], tree: [], crown: [] },
+    treeG = sand ? trunkG : snagG;
+  for (let i = 0; i < n; i++) {
+    const a = R(0, Math.PI * 2),
+      r = 135 + Math.pow(rnd(), 0.7) * 300,
+      x = Math.cos(a) * r,
+      z = Math.sin(a) * r,
+      y = terrH(x, z);
+    d.position.set(x, y - 0.4, z);
+    d.rotation.set(0, R(0, 6.3), 0);
+    const rock = urban || rnd() < (sand ? 0.55 : 0.45);
+    if (rock) {
+      const sc = R(1.5, 7) * (r > 300 ? 1.6 : 1);
+      d.scale.set(sc * R(0.8, 1.4), sc * R(0.45, 0.9), sc * R(0.8, 1.3));
+      d.rotation.x = R(-0.2, 0.2);
+    } else d.scale.setScalar(R(0.8, 1.3));
+    d.updateMatrix();
+    if (rock) lists.rock.push(d.matrix.clone());
+    else {
+      lists.tree.push(d.matrix.clone());
+      if (sand) lists.crown.push(d.matrix.clone());
+    }
+  }
+  const add = (g, m, list) => {
+    if (!list.length) return;
+    const im = new THREE.InstancedMesh(g, m, list.length);
+    list.forEach((mm, i) => im.setMatrixAt(i, mm));
+    im.receiveShadow = true;
+    im.computeBoundingSphere();
+    scene.add(im);
+  };
+  add(rockG, (MAT.farRock ||= texMat(T.wall, sand ? "#9c8462" : "#5f574c", [2, 2], 1)), lists.rock);
+  add(treeG, sand ? (MAT.palmTrunk ||= texMat(T.wood, "#7a6446", [1, 2])) : mat("#3e3529", 1), lists.tree);
+  add(crownG, MAT.frond, lists.crown);
+}
 function loadMission(idx, forMenu = false) {
   const idx_ = idx;
   const M = MISSIONS[idx];
@@ -11544,18 +11686,20 @@ function loadMission(idx, forMenu = false) {
         const t = clamp((x - a) / (b - a), 0, 1);
         return t * t * (3 - 2 * t);
       };
+    const terrH = (x, z) => {
+      const r = Math.hypot(x, z),
+        k = sm(150, 430, r),
+        ridge = 1 - Math.abs(fbm(x * 0.0045 + idx * 7, z * 0.0045));
+      return (
+        (M.sea ? -24 : -0.6) +
+        k *
+          (ridge * ridge * amp +
+            fbm(x * 0.02, z * 0.02) * 5 +
+            sm(380, 650, r) * 90 * (0.5 + 0.5 * fbm(x * 0.002, z * 0.002)))
+      );
+    };
     for (let i = 0; i < ps.count; i++) {
-      const x = ps.getX(i),
-        z = ps.getZ(i),
-        r = Math.hypot(x, z),
-        k = sm(150, 430, r);
-      const ridge = 1 - Math.abs(fbm(x * 0.0045 + idx * 7, z * 0.0045)),
-        hgt =
-          (M.sea ? -24 : -0.6) +
-          k *
-            (ridge * ridge * amp +
-              fbm(x * 0.02, z * 0.02) * 5 +
-              sm(380, 650, r) * 90 * (0.5 + 0.5 * fbm(x * 0.002, z * 0.002)));
+      const hgt = terrH(ps.getX(i), ps.getZ(i));
       ps.setY(i, hgt);
       cc.copy(c0).lerp(c1, clamp(hgt / (amp * 1.2), 0, 1));
       cols[i * 3] = cc.r;
@@ -11570,6 +11714,7 @@ function loadMission(idx, forMenu = false) {
     const terr = new THREE.Mesh(tg, tm2);
     terr.receiveShadow = true;
     scene.add(terr);
+    if (!M.sea) horizonScatter(scene, M, terrH);
   }
   const L = makeLevel(scene);
   L.night = M.time === "night";
@@ -13532,6 +13677,7 @@ window.__dbg = {
   houses: () => G.houses,
   FACE: () => FACE,
   camera,
+  renderer,
   MP,
   useSB: (c) => (SB = c), // tests swap in a fake realtime client
 };
