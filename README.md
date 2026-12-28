@@ -25,3 +25,18 @@ Free-for-all for up to 8 players, built on [Supabase](https://supabase.com) (ema
 3. Copy the Project URL and the `anon` public key into `SB_URL` / `SB_KEY` near the `ONLINE MULTIPLAYER` section of `src/game.js`.
 
 Designed by **MD. TOWFIQ BIN HASAN** — [towfiqbinhasan.com](https://towfiqbinhasan.com)
+
+## Android app
+
+`android/` is a tiny full-screen WebView app around the live site, so it always runs the latest version
+(internet required). The signed APK is published at `download/IronFront.apk` and linked from the menu.
+
+Rebuild (JDK 21 + Android SDK 35 + Gradle 8.9):
+
+```sh
+cd android && echo "sdk.dir=$ANDROID_HOME" > local.properties && gradle assembleRelease
+cp app/build/outputs/apk/release/app-release.apk ../download/IronFront.apk
+```
+
+The release signing key is read from `~/.android-build/keystore.properties` and must never be committed.
+Keep a backup of it: phones only accept updates signed with the same key.
