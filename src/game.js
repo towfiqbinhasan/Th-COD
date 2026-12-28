@@ -3849,6 +3849,84 @@ function makeLevel(scene) {
     L.colliders.push(new THREE.Box3().setFromObject(g).expandByScalar(-0.3));
     return g;
   };
+  // militia weapons cache: crates, ammo cans and a rifle rack under a tarp; plant C4 and it goes up
+  L.cache = (id, x, z) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = R(0, 6.3);
+    const wood = (MAT.crate ||= pbrSimple(T.wood)),
+      can = mat("#3d4a2c", 0.6, 0.5),
+      tarp = mat("#4a5a3a", 0.95);
+    for (const [cx, cy, cz, sc] of [
+      [-0.7, 0.45, 0, 0.9],
+      [0.35, 0.45, 0.1, 0.9],
+      [-0.2, 1.25, 0.05, 0.7],
+      [1.2, 0.35, -0.5, 0.7],
+    ]) {
+      const c = mesh(
+        geo("crate", () => new THREE.BoxGeometry(1, 1, 1)),
+        wood,
+        cx,
+        cy,
+        cz,
+        R(-0.3, 0.3),
+      );
+      c.scale.setScalar(sc);
+      g.add(c);
+    }
+    for (let i = 0; i < 5; i++)
+      g.add(
+        mesh(
+          geo("ammoCan", () => new THREE.BoxGeometry(0.3, 0.2, 0.16)),
+          can,
+          -1.3 + i * 0.32,
+          0.1,
+          0.75,
+          R(-0.2, 0.2),
+        ),
+      );
+    const t = mesh(
+      geo("cacheTarp", () => new THREE.BoxGeometry(2.6, 0.04, 1.8)),
+      tarp,
+      -0.1,
+      1.68,
+      0.05,
+    );
+    t.rotation.z = 0.12;
+    g.add(t);
+    const c4 = mesh(
+      geo("c4", () => new THREE.BoxGeometry(0.3, 0.2, 0.1)),
+      new THREE.MeshStandardMaterial({ color: "#222", emissive: "#f33", emissiveIntensity: 0 }),
+      0.35,
+      0.95,
+      0.56,
+    );
+    g.add(c4);
+    L.solid.add(g);
+    g.updateMatrixWorld(true);
+    L.colliders.push(new THREE.Box3().setFromObject(g).expandByScalar(-0.2));
+    L.interacts[id] = {
+      pos: new V3(x, 0, z),
+      label: "plant C4 on the weapons cache",
+      hold: 2.5,
+      prog: 0,
+      done: false,
+      onDone() {
+        c4.material.emissiveIntensity = 4;
+        notice("C4 PLANTED — 3 SECONDS");
+        SND.beep();
+        setTimeout(() => {
+          if (G.state !== "playing") return;
+          explode(g.position.clone().setY(1), false, true);
+          setTimeout(() => G.state === "playing" && explode(g.position.clone().setY(2.5), false, true), 250);
+          const burnt = mat("#1d1b18", 0.95);
+          g.traverse((m) => m.isMesh && (m.material = burnt));
+          G.shake = 0.8;
+          notice("WEAPONS CACHE DESTROYED");
+        }, 3000);
+      },
+    };
+  };
   // fuel tank on a concrete pad — a destroyable target
   L.fuelTank = (id, x, z) => {
     const g = new THREE.Group();
@@ -5747,7 +5825,7 @@ MISSIONS.push(
       },
       { type: "kill", group: "A", text: "Clear the platform" },
       { type: "interact", ids: ["route"], text: "Download the Kraken's patrol route" },
-      { type: "reach", pos: [0, 170], r: 18, text: "Get back to the boat and run south" },
+      { type: "reach", pos: [0, 116], r: 14, text: "Get back to the boat and run south" },
     ],
   },
   {
@@ -5808,7 +5886,7 @@ MISSIONS.push(
           notice("KRAKEN BREAKING UP — GET OUT");
         },
       },
-      { type: "reach", pos: [0, 175], r: 22, text: "Escape to open water" },
+      { type: "reach", pos: [0, 114], r: 16, text: "Escape to open water" },
     ],
   },
 );
@@ -5998,7 +6076,7 @@ MISSIONS.push(
       L.courtyard(0, -37, 30);
       L.minaret(15, -52, 28, false);
       L.clockTower(-15, -50, 18);
-      L.table(0, -37, "case", "grab the confession briefcase");
+      L.table(0, -31, "case", "grab the confession briefcase"); // in front of the plaza statue
       for (const [x, z, r] of [
         [-3, 66, 0.2],
         [4, 24, -0.1],
@@ -6075,10 +6153,10 @@ MISSIONS.push(
       },
       {
         type: "reach",
-        pos: [0, -37],
+        pos: [0, -24],
         r: 9,
         text: "Board Valkyrie in the plaza",
-        onStart: extractHeli(0, -30),
+        onStart: extractHeli(0, -22),
       },
     ],
   },
@@ -6479,6 +6557,54 @@ VEHICLES.push(
   [],
 );
 
+// Older missions gain a weapons-cache side job: [mission, objective slot, search area, radio]
+const CACHES = {
+  0: [
+    3,
+    [0, -5, 36],
+    [["NOOR", "Karim, the Jackal's people stored rifles in the village. Blow the cache before you leave."]],
+  ],
+  1: [
+    2,
+    [0, -15, 22],
+    [["MALIK", "Crates of rifles by the wall — that's how they arm the patrols. Rig it."]],
+  ],
+  2: [
+    3,
+    [0, -25, 25],
+    [["NOOR", "Before you exfil: there's an ammo dump inside the fence. Leave them nothing."]],
+  ],
+  4: [4, [22, 2, 16], [["REYES", "Viper's men cached weapons at the checkpoint. One charge should do it."]]],
+  6: [3, [0, -12, 22], [["NOOR", "Black Meridian rifles stacked by the presses. Destroy them first."]]],
+  7: [
+    4,
+    [0, -26, 26],
+    [["KARIM", "His last loyalists will go for that arms cache. Blow it before they reach it."]],
+  ],
+};
+MISSIONS.forEach((m, i) => {
+  const cache = CACHES[i];
+  if (!cache) return;
+  const [at, [cx, cz, half], line] = cache,
+    build = m.build,
+    objs = m.objectives,
+    st = STORY[i],
+    radio = {};
+  m.build = (L) => {
+    build(L);
+    const p = L.free(cx, cz, half, 2.5);
+    L.cache("cache", p.x, p.z);
+  };
+  m.objectives = () => {
+    const list = objs();
+    list.splice(at, 0, { type: "interact", ids: ["cache"], text: "Destroy the weapons cache (plant C4)" });
+    return list;
+  };
+  // shift the scripted radio lines so each still plays on its own objective
+  for (const [k, v] of Object.entries(st.radio)) radio[+k >= at ? +k + 1 : k] = v;
+  radio[at] = line;
+  st.radio = radio;
+});
 MISSIONS.forEach((m, i) => {
   const st = STORY[i],
     of = m.objectives;
@@ -7293,12 +7419,14 @@ function makeRealSoldier(st) {
   if (FACE && !gear.mask) ((gear.glasses = true), (gear.cap = !gear.helmet));
   equipGear(root, gear);
   addFace(root, bone("Head"), gear);
-  const rifle = st.ar ? worldAR() : makeEnemyRifle(),
+  const rifle = st.unarmed ? null : st.ar ? worldAR() : makeEnemyRifle(),
     hand = bone("RightHand");
-  hand.add(rifle);
-  rifle.scale.setScalar(100);
-  rifle.position.set(...RIFLE_POSE.p).multiplyScalar(100);
-  rifle.rotation.set(...RIFLE_POSE.r);
+  if (rifle) {
+    hand.add(rifle);
+    rifle.scale.setScalar(100);
+    rifle.position.set(...RIFLE_POSE.p).multiplyScalar(100);
+    rifle.rotation.set(...RIFLE_POSE.r);
+  }
   return {
     group: g,
     root,
@@ -7306,7 +7434,7 @@ function makeRealSoldier(st) {
     acts,
     cur: "Idle",
     head: bone("Head"),
-    muzzle: rifle.userData.muzzle,
+    muzzle: rifle && rifle.userData.muzzle,
     rifle,
   };
 }
@@ -7646,6 +7774,40 @@ class Enemy {
 }
 
 function makeHostage(x, z) {
+  if (SOLDIER) {
+    // same scanned-face skinned model as the soldiers, unarmed and in light civilian grey
+    const r = makeRealSoldier({ tints: ["#b9c2cc"], gear: {}, unarmed: true });
+    r.group.position.set(x, 0, z);
+    G.scene.add(r.group);
+    return {
+      h: r,
+      follow: false,
+      update(dt) {
+        const p = r.group.position;
+        let want = "Idle";
+        if (this.follow) {
+          const dx = P.pos.x - p.x,
+            dz = P.pos.z - p.z,
+            d = Math.hypot(dx, dz);
+          if (d > 2.8) {
+            const sp = d > 8 ? 5 : 2.2;
+            p.x += (dx / d) * sp * dt;
+            p.z += (dz / d) * sp * dt;
+            collide(p, 0.35, 0);
+            r.group.rotation.y += angDiff(Math.atan2(dx, dz), r.group.rotation.y) * Math.min(1, dt * 6);
+            want = d > 8 ? "Run" : "Walk";
+          }
+        }
+        if (want !== r.cur) {
+          const a = r.acts[want];
+          a.reset().play();
+          r.acts[r.cur].crossFadeTo(a, 0.25, true);
+          r.cur = want;
+        }
+        r.mixer.update(dt);
+      },
+    };
+  }
   const h = makeHuman({
     uniform: "#8a9aa8",
     pants: "#3d4654",
@@ -11719,6 +11881,29 @@ const optRow = (id, opts, cur, set) =>
     };
     $(id).appendChild(b);
   });
+// on-screen FPS counter, so players can check a real phone / old PC themselves
+let fpsOn = false;
+try {
+  fpsOn = localStorage.getItem("if_fps") === "on";
+} catch {}
+const FPS = { n: 0, t: performance.now() };
+function fpsTick() {
+  if (!fpsOn) return;
+  FPS.n++;
+  const now = performance.now();
+  if (now - FPS.t < 500) return;
+  $("fps").textContent = `${Math.round((FPS.n * 1000) / (now - FPS.t))} FPS · ${quality}`;
+  FPS.n = 0;
+  FPS.t = now;
+}
+$("fps").classList.toggle("hidden", !fpsOn);
+optRow("fpsRow", ["OFF", "ON"], fpsOn ? "ON" : "OFF", (n) => {
+  fpsOn = n === "ON";
+  $("fps").classList.toggle("hidden", !fpsOn);
+  try {
+    localStorage.setItem("if_fps", fpsOn ? "on" : "off");
+  } catch {}
+});
 const GUN_KEYS = { CARBINE: "rifle", SMG: "smg", SHOTGUN: "shotgun", LMG: "lmg" };
 optRow(
   "gun",
@@ -12112,6 +12297,7 @@ function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, clock.getDelta());
   WIND.value += dt;
+  fpsTick();
   updateAudioFX(dt);
   if (G.flashPool)
     for (const l of G.flashPool) l.intensity = (l.userData.t = Math.max(0, l.userData.t - dt)) > 0 ? 260 : 0;

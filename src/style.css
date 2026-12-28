@@ -1643,3 +1643,18 @@ body.touch #radar {
   color: var(--dim);
   overflow-wrap: anywhere;
 }
+
+#fps {
+  position: fixed;
+  top: 52px;
+  right: 14px;
+  z-index: 60;
+  padding: 2px 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #9fe07a;
+  font:
+    600 13px/1.4 Oswald,
+    sans-serif;
+  letter-spacing: 1px;
+  pointer-events: none;
+}
